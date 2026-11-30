@@ -16,6 +16,33 @@ test("ignore les lignes de formules vides et agrège les expéditions", () => {
   assert.equal(filterShipmentStatistics(parsed.shipments, { company: "DHL" }).shipments.length, 0);
 });
 
+test("les groupages après la ligne 1035 participent aux totaux avant pagination", () => {
+  const parcels = [7, 5, 5, 5, 5, 6, 7, 8, 10, 7, 8, 18, 13];
+  const manifestWeights = [40, 32, 32, 34, 32, 33, 42, 34, 44, 34, 33, 35, 35];
+  const rows = [
+    ["Date"],
+    ...Array.from({ length: 1031 }, () => []),
+    ...parcels.map((count, index) => [
+      "30/11/2026", "ETHIOPIAN", "LSHI", 1, index === 0 ? 35 : 34,
+      `GROUPAGE ${174 + index}\n${Array.from({ length: count }, (_, parcel) => `NV${(index + 1) * 1000 + parcel}26 : ${parcel === 0 ? manifestWeights[index] - count + 1 : 1}kgs`).join("\n")}`,
+      4.87804878, index === 0 ? 170.8 : 165.92,
+      `GROUPAGE ${174 + index} : ${manifestWeights[index]}Kgs`,
+      `Total KGS : ${manifestWeights[index]}\nNBRE DE COLIS : ${count}`
+    ])
+  ];
+  const firstThree = filterShipmentStatistics(parseShipmentStatistics(rows.slice(0, 1035)).shipments,
+    { from: "2026-11-30", to: "2026-11-30", company: "ETHIOPIAN", destination: "LSHI" });
+  const all = filterShipmentStatistics(parseShipmentStatistics(rows).shipments,
+    { from: "2026-11-30", to: "2026-11-30", company: "ETHIOPIAN", destination: "LSHI" });
+  assert.equal(firstThree.totals.shipments, 3);
+  assert.equal(firstThree.totals.parcels, 17);
+  assert.equal(all.shipments.length, 13);
+  assert.deepEqual([all.totals.groupages, all.totals.weightKg, all.totals.manifestWeightKg, all.totals.parcels], [13, 443, 460, 104]);
+  assert.ok(Math.abs(all.totals.amountUsd - 2161.84) < 0.001);
+  assert.equal(all.shipments.slice(0, 3).length, 3);
+  assert.equal(all.totals.shipments, 13);
+});
+
 test("filtre arrivée, recherche et période avec des totaux cohérents", () => {
   const parsed = parseShipmentStatistics([["Date"], ["31/07/2026", "ASKY", "FIH", 1, 10, "GRP-01", 5, 50, "10", "2 COLIS", "Arrivé", "01/08/2026", "GRP-01"], ["01/08/2026", "DHL", "LSHI", 1, 20, "GRP-02", 5, 100, "20", "3 COLIS", "En Attente", "", ""]]);
   const arrived = filterShipmentStatistics(parsed.shipments, { arrival: "ARRIVED", search: "grp 01", from: "2026-07-01", to: "2026-07-31" });

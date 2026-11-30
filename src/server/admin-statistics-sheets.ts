@@ -10,7 +10,7 @@ export async function readManifestStatistics() {
 }
 
 export async function readShipmentStatistics() {
-  return parseShipmentStatistics(await readAdminManifestRange(`'${SHIPMENT_STATISTICS_SHEET}'!A1:N1035`));
+  return parseShipmentStatistics(await readAdminManifestRange(`'${SHIPMENT_STATISTICS_SHEET}'!A1:N`));
 }
 
 export async function readParcelStatusRows(): Promise<RawParcelStatusRow[]> {

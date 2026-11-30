@@ -4,6 +4,14 @@ import test from "node:test";
 
 const page = readFileSync(new URL("./admin-statistics-page.tsx", import.meta.url), "utf8");
 const route = readFileSync(new URL("../../app/api/admin/statistics/shipments/route.ts", import.meta.url), "utf8");
+const reader = readFileSync(new URL("../../server/admin-statistics-sheets.ts", import.meta.url), "utf8");
+
+test("lit toutes les lignes alimentées puis calcule les totaux avant pagination", () => {
+  assert.match(reader, /readAdminManifestRange\(\`'\$\{SHIPMENT_STATISTICS_SHEET\}'!A1:N\`\)/);
+  assert.doesNotMatch(reader, /SHIPMENT_STATISTICS_SHEET\}'!A1:N\d+/);
+  assert.match(route, /const filtered = filterShipmentStatistics\(source\.shipments,/);
+  assert.match(route, /\.\.\.filtered, shipments: filtered\.shipments\.slice\(/);
+});
 
 test("conserve le poids expédition et ajoute les cartes générales", () => {
   assert.match(page, /label="Poids filtré"/);
