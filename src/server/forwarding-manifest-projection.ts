@@ -25,6 +25,7 @@ type RegistryRow = Readonly<{
 
 type ForwardingRow = Readonly<{
   forwarding_id: string;
+  original_tracking_code: string;
   origin_agency: string;
   destination_agency: string;
   status: string;
@@ -56,21 +57,98 @@ type StorageEventRow = Readonly<{
   parcel_count_delta: number;
   source_request_id: string | null;
 }>;
+type CashEventRow = Readonly<{
+  event_id: string;
+  agency: string;
+  amount: number | string;
+  currency: string;
+  event_type: string;
+  direction: string;
+  source_type: string;
+  source_id: string;
+  source_request_id: string;
+}>;
+type ForwardingPaymentOrchestrationIdentity = Readonly<{
+  request_id: string;
+  forwarding_id: string;
+}>;
+
+const READ_PAGE_SIZE = 500;
+
+/** All forwarding request IDs, including uncertified/cancelled cycles, are needed to protect native homonyms. */
+export async function readForwardingPaymentIdentities() {
+  const db = client();
+  const orchestrations: ForwardingPaymentOrchestrationIdentity[] = [];
+  let expectedCount: number | null = null;
+  for (let offset = 0; ; offset += READ_PAGE_SIZE) {
+    const { data, error, count } = await db.from("stockage_payment_orchestrations")
+      .select("request_id,forwarding_id", { count: "exact" })
+      .not("forwarding_id", "is", null)
+      .order("request_id", { ascending: true })
+      .range(offset, offset + READ_PAGE_SIZE - 1);
+    if (error || count == null || (expectedCount != null && count !== expectedCount)) {
+      throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+    }
+    expectedCount = count;
+    orchestrations.push(...((data ?? []) as ForwardingPaymentOrchestrationIdentity[]));
+    if (orchestrations.length >= count) break;
+    if (!data?.length) throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+  }
+  if (orchestrations.length !== expectedCount) throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+  const ids = Array.from(new Set(orchestrations.map((row) => row.forwarding_id)));
+  const forwardings = new Map<string, ForwardingRow>();
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const { data, error } = await db.from("stockage_forwardings")
+      .select("forwarding_id,original_tracking_code,origin_agency,destination_agency,status,cash_event_id,delivery_event_id")
+      .in("forwarding_id", ids.slice(offset, offset + 100));
+    if (error) throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+    ((data ?? []) as ForwardingRow[]).forEach((row) => forwardings.set(row.forwarding_id, row));
+  }
+  if (forwardings.size !== ids.length) throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+  const identities = orchestrations.map((row) => {
+    const forwarding = forwardings.get(row.forwarding_id);
+    if (!forwarding || !row.request_id || !forwarding.original_tracking_code ||
+      !["FIH", "LSHI", "KLZ"].includes(forwarding.origin_agency) ||
+      !["FIH", "LSHI", "KLZ"].includes(forwarding.destination_agency) ||
+      forwarding.origin_agency === forwarding.destination_agency) {
+      throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+    }
+    return Object.freeze({
+      paymentRequestId: row.request_id,
+      forwardingId: row.forwarding_id,
+      originAgency: forwarding.origin_agency,
+      destinationAgency: forwarding.destination_agency,
+      trackingCode: forwarding.original_tracking_code
+    });
+  });
+  return Object.freeze(identities);
+}
 
 export async function readForwardingManifestProjectionTraces() {
   const db = client();
-  const { data, error } = await db
-    .from("stockage_forwarding_manifest_registry")
-    .select("forwarding_id,tracking_code,origin_agency,destination_agency,canonical_weight_kg,rate_usd_per_kg,amount_expected,amount_paid,payment_request_id,cash_event_id,payment_datetime,manifest_sheet,manifest_source_row,manifest_source_tracking_code,manifest_source_weight,manifest_source_fingerprint,resolution_state,sync_state")
-    .eq("resolution_state", "CERTIFIED")
-    .not("payment_request_id", "is", null)
-    .not("cash_event_id", "is", null)
-    .not("payment_datetime", "is", null)
-    .order("payment_datetime", { ascending: true })
-    .order("forwarding_id", { ascending: true })
-    .limit(5000);
-  if (error) throw new Error("FORWARDING_MANIFEST_PROJECTION_UNAVAILABLE");
-  const rows = ((data ?? []) as RegistryRow[]).filter(isProjectable);
+  const allRows: RegistryRow[] = [];
+  let expectedCount: number | null = null;
+  for (let offset = 0; ; offset += READ_PAGE_SIZE) {
+    const { data, error, count } = await db
+      .from("stockage_forwarding_manifest_registry")
+      .select("forwarding_id,tracking_code,origin_agency,destination_agency,canonical_weight_kg,rate_usd_per_kg,amount_expected,amount_paid,payment_request_id,cash_event_id,payment_datetime,manifest_sheet,manifest_source_row,manifest_source_tracking_code,manifest_source_weight,manifest_source_fingerprint,resolution_state,sync_state", { count: "exact" })
+      .eq("resolution_state", "CERTIFIED")
+      .not("payment_request_id", "is", null)
+      .not("cash_event_id", "is", null)
+      .not("payment_datetime", "is", null)
+      .order("payment_datetime", { ascending: true })
+      .order("forwarding_id", { ascending: true })
+      .range(offset, offset + READ_PAGE_SIZE - 1);
+    if (error || count == null || (expectedCount != null && count !== expectedCount)) {
+      throw new Error("FORWARDING_MANIFEST_PROJECTION_UNAVAILABLE");
+    }
+    expectedCount = count;
+    allRows.push(...((data ?? []) as RegistryRow[]));
+    if (allRows.length >= count) break;
+    if (!data?.length) throw new Error("FORWARDING_MANIFEST_PROJECTION_UNAVAILABLE");
+  }
+  if (allRows.length !== expectedCount) throw new Error("FORWARDING_MANIFEST_PROJECTION_UNAVAILABLE");
+  const rows = allRows.filter(isProjectable);
   const evidence = await readDeliveryEvidence(db, rows);
   return Object.freeze(rows.map((row) => {
     const forwarding = evidence.forwardings.get(row.forwarding_id);
@@ -79,8 +157,9 @@ export async function readForwardingManifestProjectionTraces() {
       forwarding,
       evidence.orchestrations.get(row.payment_request_id),
       evidence.parcels.get(evidence.orchestrations.get(row.payment_request_id)?.parcel_id ?? ""),
-      evidence.events.get(evidence.orchestrations.get(row.payment_request_id)?.stockage_event_id ?? "")
-    ));
+      evidence.events.get(evidence.orchestrations.get(row.payment_request_id)?.stockage_event_id ?? ""),
+      evidence.cashEvents.get(row.cash_event_id)
+    ), evidence.cashEvents.get(row.cash_event_id));
   }));
 }
 
@@ -89,39 +168,59 @@ async function readDeliveryEvidence(db: ReturnType<typeof client>, rows: Registr
     forwardings: new Map<string, ForwardingRow>(),
     orchestrations: new Map<string, OrchestrationRow>(),
     parcels: new Map<string, ParcelRow>(),
-    events: new Map<string, StorageEventRow>()
+    events: new Map<string, StorageEventRow>(),
+    cashEvents: new Map<string, CashEventRow>()
   };
   if (!rows.length) return empty;
-  const [forwardingsResult, orchestrationsResult] = await Promise.all([
-    db.from("stockage_forwardings")
-      .select("forwarding_id,origin_agency,destination_agency,status,cash_event_id,delivery_event_id")
-      .in("forwarding_id", rows.map((row) => row.forwarding_id)),
-    db.from("stockage_payment_orchestrations")
+  const [forwardingRows, orchestrationRows] = await Promise.all([
+    readBatches<ForwardingRow>(rows.map((row) => row.forwarding_id), (ids) => db.from("stockage_forwardings")
+      .select("forwarding_id,original_tracking_code,origin_agency,destination_agency,status,cash_event_id,delivery_event_id")
+      .in("forwarding_id", ids)),
+    readBatches<OrchestrationRow>(rows.map((row) => row.payment_request_id), (ids) => db.from("stockage_payment_orchestrations")
       .select("request_id,forwarding_id,parcel_id,agency,state,payment_created,cash_event_id,stockage_event_id")
-      .in("request_id", rows.map((row) => row.payment_request_id))
+      .in("request_id", ids))
   ]);
   // A technical read failure must not create a false delivery certificate.
-  if (forwardingsResult.error || orchestrationsResult.error) return empty;
-  const forwardings = new Map(((forwardingsResult.data ?? []) as ForwardingRow[]).map((row) => [row.forwarding_id, row]));
-  const orchestrations = new Map(((orchestrationsResult.data ?? []) as OrchestrationRow[]).map((row) => [row.request_id, row]));
+  if (!forwardingRows || !orchestrationRows) return empty;
+  const forwardings = new Map(forwardingRows.map((row) => [row.forwarding_id, row]));
+  const orchestrations = new Map(orchestrationRows.map((row) => [row.request_id, row]));
   const parcelIds = Array.from(new Set(Array.from(orchestrations.values()).map((row) => row.parcel_id).filter((id): id is string => Boolean(id))));
   const eventIds = Array.from(new Set(Array.from(orchestrations.values()).map((row) => row.stockage_event_id).filter((id): id is string => Boolean(id))));
+  const cashIds = Array.from(new Set(rows.map((row) => row.cash_event_id).filter(Boolean)));
   if (!parcelIds.length || !eventIds.length) return { ...empty, forwardings, orchestrations };
-  const [parcelsResult, eventsResult] = await Promise.all([
-    db.from("stockage_parcels")
+  const [parcelRows, eventRows, cashRows] = await Promise.all([
+    readBatches<ParcelRow>(parcelIds, (ids) => db.from("stockage_parcels")
       .select("parcel_id,forwarding_id,agency,delivery_status,delivered_event_id")
-      .in("parcel_id", parcelIds),
-    db.from("stockage_events")
+      .in("parcel_id", ids)),
+    readBatches<StorageEventRow>(eventIds, (ids) => db.from("stockage_events")
       .select("event_id,request_id,event_type,agency,parcel_count_delta,source_request_id")
-      .in("event_id", eventIds)
+      .in("event_id", ids)),
+    readBatches<CashEventRow>(cashIds, (ids) => db.from("cash_events")
+      .select("event_id,agency,amount,currency,event_type,direction,source_type,source_id,source_request_id")
+      .in("event_id", ids))
   ]);
-  if (parcelsResult.error || eventsResult.error) return { ...empty, forwardings, orchestrations };
+  if (!parcelRows || !eventRows || !cashRows) return { ...empty, forwardings, orchestrations };
   return {
     forwardings,
     orchestrations,
-    parcels: new Map(((parcelsResult.data ?? []) as ParcelRow[]).map((row) => [row.parcel_id, row])),
-    events: new Map(((eventsResult.data ?? []) as StorageEventRow[]).map((row) => [row.event_id, row]))
+    parcels: new Map(parcelRows.map((row) => [row.parcel_id, row])),
+    events: new Map(eventRows.map((row) => [row.event_id, row])),
+    cashEvents: new Map(cashRows.map((row) => [row.event_id, row]))
   };
+}
+
+async function readBatches<T>(
+  identifiers: string[],
+  query: (ids: string[]) => PromiseLike<{ data: unknown; error: unknown }>
+): Promise<T[] | null> {
+  const uniqueIds = Array.from(new Set(identifiers));
+  const all: T[] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += 100) {
+    const result = await query(uniqueIds.slice(offset, offset + 100));
+    if (result.error || !Array.isArray(result.data)) return null;
+    all.push(...(result.data as T[]));
+  }
+  return all;
 }
 
 function isDeliveryCertified(
@@ -129,9 +228,10 @@ function isDeliveryCertified(
   forwarding?: ForwardingRow,
   orchestration?: OrchestrationRow,
   parcel?: ParcelRow,
-  event?: StorageEventRow
+  event?: StorageEventRow,
+  cash?: CashEventRow
 ) {
-  return Boolean(forwarding && orchestration && parcel && event &&
+  return Boolean(forwarding && orchestration && parcel && event && cash &&
     forwarding.forwarding_id === registry.forwarding_id &&
     forwarding.origin_agency === registry.origin_agency &&
     forwarding.destination_agency === registry.destination_agency &&
@@ -154,7 +254,14 @@ function isDeliveryCertified(
     event.event_type === "SORTIE_APRES_PAIEMENT_TOTAL_DESTINATION" &&
     event.agency === forwarding.destination_agency &&
     event.parcel_count_delta === -1 &&
-    event.source_request_id === forwarding.forwarding_id);
+    event.source_request_id === forwarding.forwarding_id &&
+    cash.event_id === registry.cash_event_id &&
+    cash.agency === forwarding.destination_agency &&
+    cash.amount != null && Number(cash.amount) === Number(registry.amount_paid) &&
+    cash.currency === "USD" && cash.event_type === "PAYMENT_CREDIT_RECORDED" &&
+    cash.direction === "CREDIT" && cash.source_type === "PAYMENT_ENGINE" &&
+    cash.source_id === `payment-request:${registry.payment_request_id}` &&
+    cash.source_request_id === registry.payment_request_id);
 }
 
 function isProjectable(row: RegistryRow) {
@@ -167,7 +274,7 @@ function isProjectable(row: RegistryRow) {
     /^[0-9a-f]{64}$/.test(row.manifest_source_fingerprint);
 }
 
-function project(row: RegistryRow, forwarding: ForwardingRow | undefined, deliveryCertified: boolean) {
+function project(row: RegistryRow, forwarding: ForwardingRow | undefined, deliveryCertified: boolean, cash?: CashEventRow) {
   return Object.freeze({
     forwardingId: row.forwarding_id,
     trackingCode: row.tracking_code,
@@ -181,6 +288,7 @@ function project(row: RegistryRow, forwarding: ForwardingRow | undefined, delive
     amountPaid: Number(row.amount_paid),
     paymentRequestId: row.payment_request_id,
     cashEventId: row.cash_event_id,
+    currency: deliveryCertified ? cash?.currency ?? null : null,
     paymentDatetime: row.payment_datetime,
     manifestSheet: row.manifest_sheet,
     manifestSourceRow: row.manifest_source_row,
