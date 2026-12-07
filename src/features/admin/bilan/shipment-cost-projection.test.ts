@@ -1,9 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withBilanCohorts } from "./cohort-registry";
-import { adaptManifestParcelRows, adaptShipmentRows, adaptOfficialTransitRows, reconcileOfficialTransit } from "./manifest-readers";
+import { adaptManifestParcelRows, adaptShipmentRows, adaptOfficialTransitRows, reconcileOfficialTransit, readBilanManifestParcels } from "./manifest-readers";
 import { calculateTransitDirectCosts, calculateLshiDhlDeclarantDirectCosts } from "./shipment-aggregations";
 import { certifiedCostProjection } from "./shipment-cost-projection";
+
+test("QR 1618 : rattachement analytique unique et conditionnel, jamais un colis natif synthétique", async () => {
+  const raw: unknown[][] = Array.from({length:984},()=>[]);
+  raw[0]=["2026-09-01","SE10126","","",68];
+  raw[983]=["2026-09-24","","","",5,"","","1618"];
+  const read=()=>readBilanManifestParcels({mode:"READ_ONLY",read:async({range})=>{
+    assert.equal(range,"KLZ!A2:H"); return raw;
+  }},"KLZ");
+  const native=await read();
+  assert.equal(native.rows.length,1);
+  assert.equal(native.qr1618SourceVerified,true);
+  raw[1]=[...raw[983]];
+  assert.equal((await read()).qr1618SourceVerified,false);
+  raw[1]=[];
+  for(const [i,value] of [[0,"2026-09-25"],[1,"AUTRE"],[4,4],[7,"1619"]] as const){
+    const original=raw[983][i];raw[983][i]=value;
+    assert.equal((await read()).qr1618SourceVerified,false);raw[983][i]=original;
+  }
+  withBilanCohorts([{prefix:"SE",year:2026,month:9,id:"2026-09",label:"Septembre 2026"}],()=>{
+    const row=["2026-09-29","DHL","LSHI",1,70,"GROUPAGE 151 KLZ SAC 2\nSE10126klz : 68kgs\nSE17626klz : 5kgs\nSE17626klz : 5kgs"];
+    const shipments=adaptShipmentRows([row],484).rows;
+    const matches=reconcileOfficialTransit(adaptOfficialTransitRows([row]).rows,shipments).matches;
+    const run=(verified:boolean)=>{
+      const p=certifiedCostProjection(native.rows,shipments,verified);
+      return [...calculateLshiDhlDeclarantDirectCosts(matches,p),...calculateTransitDirectCosts(matches,p)];
+    };
+    assert.deepEqual(run(false).filter(c=>!c.cohortId).map(c=>c.amountCents),[1342,815]);
+    assert.deepEqual(run(true).map(c=>[c.cohortId,c.amountCents]),[["2026-09",19600],["2026-09",11900]]);
+    assert.deepEqual(run(true),run(true));
+    const moved=adaptShipmentRows([row],485).rows;
+    for(const list of [moved,[...shipments,...moved]]){
+      assert.equal(certifiedCostProjection(native.rows,list,true)(list[0].groups[0].parcels[1]),null);
+    }
+  });
+});
 
 test("charges DHL : convention KLZ, année du code natif, homonymes et conservation au centime", () => {
   withBilanCohorts([

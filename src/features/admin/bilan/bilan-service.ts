@@ -65,7 +65,7 @@ export async function buildAdminBilan(query: BilanApiQuery, admin: AuthorizedAdm
   const reconciliation = reconcileOfficialTransit(officialRead.rows, shipmentsRead.rows);
   const fihDhlReconciliation = reconcileFihDhlOfficial(fihDhlOfficialRead.rows, shipmentsRead.rows);
   const transit = summarizeOfficialTransit(officialRead.rows);
-  const project = certifiedCostProjection(manifestRows, shipmentsRead.rows);
+  const project = certifiedCostProjection(manifestRows, shipmentsRead.rows, klz.qr1618SourceVerified);
   const directCosts = [...calculateDeclarantDirectCosts(shipmentsRead.rows), ...calculateFihDhlDeclarantDirectCosts(fihDhlReconciliation.matches), ...calculateLshiDhlDeclarantDirectCosts(reconciliation.matches, project), ...calculateTransitDirectCosts(reconciliation.matches, project), calculateAutomaticKlzShipmentCost(shipment.KLZ.registeredWeightKg, query.cohort.id)];
   const periodExpenses = query.period ? aggregatePeriodExpenses(expensesRead.rows, query.period) : null;
   const quality = collectQuality(query, { fih, lshi, klz, shipmentsRead, officialRead, fihDhlOfficialRead, airFreightRead, paymentsRead, expensesRead }, activity.anomalies, shipment.qualityIssues, payments.anomalies, periodExpenses?.anomalies ?? []);
