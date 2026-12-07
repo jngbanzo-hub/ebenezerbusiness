@@ -156,8 +156,12 @@ function matchesAdminTransferScope(
 }
 
 export function parseAdminTransfers(value: unknown): TransferSummary[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(parseTransfer).filter((item): item is TransferSummary => item !== null);
+  if (!Array.isArray(value)) throw new Error("INCOMPLETE_TRANSFER_SOURCE");
+  return value.map(row => {
+    const item = parseTransfer(row);
+    if (!item) throw new Error("INCOMPLETE_TRANSFER_SOURCE");
+    return item;
+  });
 }
 
 export function localDateKey(value: Date | string) {

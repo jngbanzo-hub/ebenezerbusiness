@@ -10,6 +10,7 @@ import {
   trackingSiteSchema
 } from "@/features/tracking/tracking-validation";
 import {
+  AmbiguousTrackingRecordError,
   findPublicTrackingRecordByCode,
   isGoogleSheetsConfigured
 } from "@/server/google-sheets";
@@ -82,6 +83,11 @@ export async function GET(request: Request, { params }: { params: { code: string
       result: createTrackingResultFromPublicRecord(record)
     });
   } catch (error) {
+    if (error instanceof AmbiguousTrackingRecordError) {
+      return NextResponse.json({ found: false, message: trackingSite
+        ? "Plusieurs colis correspondent à ce code dans cette agence. Contactez votre agence."
+        : "Plusieurs colis correspondent à ce code. Précisez l’agence de destination." }, { status: 409 });
+    }
     if (process.env.NODE_ENV !== "production" && trackingCode === DEMO_TRACKING_CODE) {
       return NextResponse.json({
         found: true,

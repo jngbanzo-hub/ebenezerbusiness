@@ -65,6 +65,8 @@ export function isGoogleSheetsConfigured() {
   );
 }
 
+export class AmbiguousTrackingRecordError extends Error {}
+
 export async function findPublicTrackingRecordByCode(
   trackingCode: string,
   trackingSite?: TrackingSite
@@ -73,16 +75,18 @@ export async function findPublicTrackingRecordByCode(
   const normalizedTrackingCode = normalizeTrackingCode(trackingCode);
   const sheetNames = trackingSite ? [trackingSite] : getTrackingSheetNames(config);
 
-  for (const sheetName of sheetNames) {
+  let match: PublicTrackingRecord | null = null;
+  for (const sheetName of Array.from(new Set(sheetNames))) {
     const rows = await readSheetValues(config, `${sheetName}!A:H`);
     const record = findRecordInRows(rows, normalizedTrackingCode, sheetName);
 
     if (record) {
-      return record;
+      if (match) throw new AmbiguousTrackingRecordError();
+      match = record;
     }
   }
 
-  return null;
+  return match;
 }
 
 function getGoogleSheetsConfig(): GoogleSheetsConfig {
@@ -204,6 +208,7 @@ function findRecordInRows(
   normalizedTrackingCode: string,
   sheetName: string
 ) {
+  let match: PublicTrackingRecord | null = null;
   for (const row of rows) {
     const trackingId = getCell(row, 0);
 
@@ -212,11 +217,12 @@ function findRecordInRows(
     }
 
     if (normalizeTrackingCode(trackingId) === normalizedTrackingCode) {
-      return parsePublicTrackingRow(row, sheetName);
+      if (match) throw new AmbiguousTrackingRecordError();
+      match = parsePublicTrackingRow(row, sheetName);
     }
   }
 
-  return null;
+  return match;
 }
 
 function parsePublicTrackingRow(row: string[], sheetName: string): PublicTrackingRecord {
