@@ -17,8 +17,9 @@ test("charges fixes mensuelles PDG par agence et total", () => {
 test("loyer KLZ de 100 USD mensuels uniquement à partir de novembre 2026", () => {
   for (const month of ["2026-11", "2026-12", "2027-01", "2028-11"]) {
     const result = calculateMonthlyFixedCosts(month);
-    assert.deepEqual(result.byAgency, { COO: 770, FIH: 540, LSHI: 950, KLZ: 230 });
-    assert.equal(result.totalUsd, 2490);
+    const revised = month >= "2027-01";
+    assert.deepEqual(result.byAgency, { COO: 770, FIH: 540, LSHI: revised ? 1000 : 950, KLZ: 230 });
+    assert.equal(result.totalUsd, revised ? 2540 : 2490);
     assert.deepEqual(result.definitions.KLZ.components, ["Salaire", "Loyer"]);
   }
   assert.equal(calculateMonthlyFixedCosts("2026-09").byAgency.KLZ, 130);
@@ -78,10 +79,11 @@ test("le loyer KLZ réduit de 100 USD le bénéfice KLZ et EEB, sans toucher FIH
   for (const month of ["2026-11", "2026-12", "2027-01"]) {
     const later = calculate(month);
     assert.deepEqual(later.byAgency.FIH, october.byAgency.FIH);
-    assert.deepEqual(later.byAgency.LSHI, october.byAgency.LSHI);
+    if (month < "2027-01") assert.deepEqual(later.byAgency.LSHI, october.byAgency.LSHI);
+    else assert.equal(later.byAgency.LSHI.amountUsd, october.byAgency.LSHI.amountUsd - 50);
     assert.deepEqual(later.centralCoo, october.centralCoo);
     assert.equal(later.byAgency.KLZ.amountUsd, october.byAgency.KLZ.amountUsd - 100);
-    assert.equal(later.consolidated.amountUsd, october.consolidated.amountUsd - 100);
+    assert.equal(later.consolidated.amountUsd, october.consolidated.amountUsd - (month < "2027-01" ? 100 : 150));
     assert.equal(later.reconciliationDifferenceUsd, 0);
   }
 });

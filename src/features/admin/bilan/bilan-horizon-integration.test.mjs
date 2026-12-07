@@ -57,8 +57,10 @@ test("48 mois : comptes vides puis actifs, dates indépendantes, charges uniques
     Object.assign(f,{manifests:{},payments:[],bonuses:[],expenses:[],shipments:[],official:[]});
     const empty=await build(id);
     assert.deepEqual(empty.meta.period,{from:day,to:end});
-    assert.deepEqual(empty.fixedCosts.byAgency,{COO:770,FIH:540,LSHI:950,KLZ:230});
-    assert.equal(empty.results.finalProfit.consolidatedUsd,-2490);
+    assert.deepEqual(empty.fixedCosts.byAgency,{COO:770,FIH:540,LSHI:1000,KLZ:230});
+    assert.equal(empty.fixedCosts.totalUsd,2540);
+    assert.equal(empty.fixedCosts.definitions.LSHI.components.filter(x=>x==="Loyer").length,1);
+    assert.equal(empty.results.finalProfit.consolidatedUsd,-2540);
     assert.equal(empty.monthlyBonuses.status,"A_DEFINIR");
     const code=d.prefix+"123"+String(d.year).slice(-2);
     for(const [a,kg] of Object.entries({FIH:2,LSHI:3,KLZ:5}))f.manifests[a]=[[day,code,"","",kg,kg*10]];
@@ -79,10 +81,10 @@ test("48 mois : comptes vides puis actifs, dates indépendantes, charges uniques
     assert.equal(b.treasury.tfBeninByCurrency.USD,28);
     assert.equal(b.periodExpenses.deductibleByCurrency.USD,8);
     assert.equal(b.periodExpenses.deductibleExpenseLines.length,4);
-    assert.equal(b.results.realProfit.amountUsd,-2398); // 103 - 3 - 2490 - 8
+    assert.equal(b.results.realProfit.amountUsd,-2448); // 103 - 3 - 2540 - 8
     assert.equal(b.results.agencyProfits.centralCoo.totalCostsUsd,772);
-    assert.deepEqual(Object.values(b.results.finalProfit.byAgency).map(x=>x.amountUsd),[-524,-927,-180]);
-    assert.equal(b.results.finalProfit.consolidatedUsd,-2403);
+    assert.deepEqual(Object.values(b.results.finalProfit.byAgency).map(x=>x.amountUsd),[-524,-977,-180]);
+    assert.equal(b.results.finalProfit.consolidatedUsd,-2453);
     assert.equal(b.results.finalProfit.reconciliationDifferenceUsd,0);
     assert.equal(b.monthlyBonuses.status,"PARTIELLEMENT_CERTIFIE");
     f.expenses=[];
@@ -95,7 +97,7 @@ test("48 mois : comptes vides puis actifs, dates indépendantes, charges uniques
     assert.equal(shipped.directCosts.declarantLshiUsd,58);
     assert.equal(shipped.airFreight.laterMonthUsd,12);
     assert.equal(shipped.airFreight.byAgency.LSHI,12);
-    assert.equal(shipped.results.finalProfit.consolidatedUsd,-2465); // -2403 + 8 cleared expenses - 58 - 12
+    assert.equal(shipped.results.finalProfit.consolidatedUsd,-2515); // -2453 + 8 cleared expenses - 58 - 12
   }
   f.down=true;await assert.rejects(build("2030-12"),/BILAN_SOURCE_UNAVAILABLE/);
   f.down=false;f.partial=true;await assert.rejects(build("2030-12"),/incomplète/);
