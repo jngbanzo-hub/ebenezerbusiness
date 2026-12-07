@@ -5,6 +5,29 @@ import { adaptManifestParcelRows, adaptShipmentRows, adaptOfficialTransitRows, r
 import { calculateTransitDirectCosts, calculateLshiDhlDeclarantDirectCosts } from "./shipment-aggregations";
 import { certifiedCostProjection } from "./shipment-cost-projection";
 
+test("confirmation métier F820 : une seule imputation, graphie historique ou source corrigée", () => {
+  withBilanCohorts([{prefix:"NV",year:2026,month:11,id:"2026-11",label:"Novembre 2026"}],()=>{
+    const rows=adaptManifestParcelRows([["2026-11-04","NV01426","","",3],["2026-11-04","NV10126","","",35]],"KLZ",1218).rows;
+    const run=(last:string,sourceRow=820,manifest=rows)=>{
+      const input=[["2026-11-06","DHL","LSHI",1,35,"GROUPAGE 12 KLZ\nNV10126klz : 35 kg\n"+last]];
+      const shipments=adaptShipmentRows(input,sourceRow).rows;
+      const matches=reconcileOfficialTransit(adaptOfficialTransitRows(input,sourceRow).rows,shipments).matches;
+      const project=certifiedCostProjection(manifest,shipments);
+      return [...calculateLshiDhlDeclarantDirectCosts(matches,project),...calculateTransitDirectCosts(matches,project)].map(c=>[c.cohortId,c.amountCents]);
+    };
+    const old="NV01426kkz : 3 kg", corrected="NV01426klz : 3 kg";
+    const expected=[["2026-11",9800],["2026-11",5950]];
+    const pending=[["2026-11",9026],[null,774],["2026-11",5480],[null,470]];
+    for(const detail of [old,old,old+"\n"+old,corrected]) assert.deepEqual(run(detail),expected);
+    assert.deepEqual(run(old,821),pending);
+    assert.deepEqual(run(old,820,[...rows,rows[0]]),pending);
+    assert.deepEqual(run(old,820,[{...rows[0],date:"2026-11-05"},rows[1]]),pending);
+    const collision=run(old+"\n"+corrected);
+    assert.ok(collision.some(([id])=>id===null));
+    assert.equal(collision.reduce((sum,item)=>sum+Number(item[1]),0),15750);
+  });
+});
+
 test("QR 1618 : rattachement analytique unique et conditionnel, jamais un colis natif synthétique", async () => {
   const raw: unknown[][] = Array.from({length:984},()=>[]);
   raw[0]=["2026-09-01","SE10126","","",68];
