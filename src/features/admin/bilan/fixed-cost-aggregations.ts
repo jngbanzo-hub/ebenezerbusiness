@@ -6,12 +6,17 @@ export const MONTHLY_FIXED_COSTS_USD = Object.freeze({
 });
 
 const KLZ_RENT = Object.freeze({ amountUsd: 100, component: "Loyer", effectiveFrom: "2026-11-01" });
+// The historical LSHI package already includes the previous rent.
+const LSHI_RENT = Object.freeze({ previousUsd: 300, amountUsd: 350, effectiveFrom: "2027-01-01" });
 
 export function calculateMonthlyFixedCosts(analysisMonth: string) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(analysisMonth)) throw new Error("Mois d'analyse invalide pour les charges fixes.");
   const rentApplies = `${analysisMonth}-01` >= KLZ_RENT.effectiveFrom;
   const definitions = Object.freeze({
     ...MONTHLY_FIXED_COSTS_USD,
+    LSHI: `${analysisMonth}-01` >= LSHI_RENT.effectiveFrom
+      ? Object.freeze({ ...MONTHLY_FIXED_COSTS_USD.LSHI, amountUsd: MONTHLY_FIXED_COSTS_USD.LSHI.amountUsd - LSHI_RENT.previousUsd + LSHI_RENT.amountUsd })
+      : MONTHLY_FIXED_COSTS_USD.LSHI,
     KLZ: rentApplies
       ? Object.freeze({ amountUsd: MONTHLY_FIXED_COSTS_USD.KLZ.amountUsd + KLZ_RENT.amountUsd, components: Object.freeze([...MONTHLY_FIXED_COSTS_USD.KLZ.components, KLZ_RENT.component]) })
       : MONTHLY_FIXED_COSTS_USD.KLZ
