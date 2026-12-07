@@ -155,13 +155,31 @@ function matchesAdminTransferScope(
   return true;
 }
 
+// Exact masked LIST_ADMIN_TRANSFERS representation of an unused checkbox row.
+const blankTransferFields = [
+  "transferId", "sentAt", "agencyFrom", "agentFrom", "agencyTo", "agentTo",
+  "amount", "currency", "fees", "netExpected", "service", "maskedCode",
+  "senderName", "beneficiaryName", "beneficiaryPhone", "status", "codeReceivedBy",
+  "codeReceivedAt", "fundsWithdrawnBy", "fundsWithdrawnAt", "confirmedBy",
+  "confirmedAt", "observation", "transferRequestId", "createdAt", "updatedAt", "cancelReason"
+] as const;
+
+function isUnusedTransferRow(row: unknown) {
+  return isRecord(row) && row.cancelled === false &&
+    Object.keys(row).length === blankTransferFields.length + 1 &&
+    blankTransferFields.every(field => row[field] === "");
+}
+
 export function parseAdminTransfers(value: unknown): TransferSummary[] {
   if (!Array.isArray(value)) throw new Error("INCOMPLETE_TRANSFER_SOURCE");
-  return value.map(row => {
+  const transfers: TransferSummary[] = [];
+  for (const row of value) {
+    if (isUnusedTransferRow(row)) continue;
     const item = parseTransfer(row);
     if (!item) throw new Error("INCOMPLETE_TRANSFER_SOURCE");
-    return item;
-  });
+    transfers.push(item);
+  }
+  return transfers;
 }
 
 export function localDateKey(value: Date | string) {
