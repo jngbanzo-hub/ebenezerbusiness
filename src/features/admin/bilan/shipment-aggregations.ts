@@ -52,10 +52,34 @@ export function calculateFihDhlDeclarantDirectCosts(matches: readonly FihDhlShip
   return Object.freeze(costs);
 }
 
-export function calculateLshiDhlDeclarantDirectCosts(matches: readonly ShipmentTransitMatch[]): readonly CohortDirectCost[] {
+type CostProjection = (parcel: ShipmentParcel) => CohortId | null;
+function analyticalShares(match: ShipmentTransitMatch, kind: CohortDirectCost["kind"], total: number, project?: CostProjection): readonly CohortDirectCost[] | null {
+  if (!project || !match.shipment.groups.some(g => g.parcels.some(p => /(?:KLZ|KKZ)$/.test(p.identity.canonicalCode)))) return null;
+  const sourceReference = `${match.official.sourceSheet}!${match.official.sourceRow}`;
+  const groups = match.shipment.groups.map(deduplicateShipmentParcels);
+  if (groups.some(g => g.anomalies.some(a => a.code === "POIDS_DIVERGENT"))) {
+    return [{kind,cohortId:null,amountCents:usdToCents(total),status:"NON IMPUTÉ",sourceReference}];
+  }
+  const weights = new Map<string, number>();
+  for (const p of groups.flatMap(g => g.parcels)) {
+    const code = p.identity.canonicalCode;
+    const id = code.endsWith("KLZ") ? project(p) : code.endsWith("KKZ") ? null : parcelCohort(p);
+    const key = id ?? "UNRESOLVED";
+    weights.set(key,(weights.get(key) ?? 0) + p.weightKg);
+  }
+  if (!weights.size) return [{kind,cohortId:null,amountCents:usdToCents(total),status:"NON IMPUTÉ",sourceReference}];
+  return allocateUsdByWeight(total, Array.from(weights, ([key,weightKg])=>({key,weightKg}))).map(({key,amountCents}) => ({
+    kind, cohortId:key === "UNRESOLVED" ? null : key as CohortId, amountCents,
+    status:key === "UNRESOLVED" ? "NON IMPUTÉ" : "CERTIFIÉ", sourceReference
+  }));
+}
+
+export function calculateLshiDhlDeclarantDirectCosts(matches: readonly ShipmentTransitMatch[], project?: CostProjection): readonly CohortDirectCost[] {
   const costs: CohortDirectCost[] = [];
   for (const match of matches) {
     const totalUsd = declarantGroupCostUsd("LSHI", "DHL", match.official.officialWeightKg);
+    const shares = analyticalShares(match,"DECLARANT_LSHI_DHL_WEIGHT",totalUsd,project);
+    if (shares) { costs.push(...shares); continue; }
     const parcels = match.shipment.groups.flatMap((group) => deduplicateShipmentParcels(group).parcels);
     const weights = weightsByCohort(parcels);
     const sourceReference = `${match.official.sourceSheet}!${match.official.sourceRow}`;
@@ -68,10 +92,12 @@ export function calculateLshiDhlDeclarantDirectCosts(matches: readonly ShipmentT
   return Object.freeze(costs);
 }
 
-export function calculateTransitDirectCosts(matches: readonly ShipmentTransitMatch[]): readonly CohortDirectCost[] {
+export function calculateTransitDirectCosts(matches: readonly ShipmentTransitMatch[], project?: CostProjection): readonly CohortDirectCost[] {
   const costs: CohortDirectCost[] = [];
   for (const match of matches) {
     const totalUsd = transitFihLshiTotalUsd({ company: match.official.company, destination: match.official.destination, officialWeightKg: match.official.officialWeightKg });
+    const shares = analyticalShares(match,"TRANSIT_FIH_LSHI",totalUsd,project);
+    if (shares) { costs.push(...shares); continue; }
     const parcels = match.shipment.groups.flatMap((group) => deduplicateShipmentParcels(group).parcels);
     const weights = weightsByCohort(parcels);
     const sourceReference = `${match.official.sourceSheet}!${match.official.sourceRow}`;
