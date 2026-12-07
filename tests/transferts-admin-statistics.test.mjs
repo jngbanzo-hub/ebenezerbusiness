@@ -31,6 +31,14 @@ const statistics = await import(
 
 const now = new Date("2026-07-30T12:00:00Z");
 
+test("une lecture invalide ou partielle ne peut pas produire des totaux complets", () => {
+  assert.deepEqual(statistics.parseAdminTransfers([]), []);
+  assert.equal(statistics.parseAdminTransfers([transfer()]).length, 1);
+  for (const data of [null, [{}], [transfer(), {agencyFrom:"COO"}]]) {
+    assert.throws(() => statistics.parseAdminTransfers(data), /INCOMPLETE_TRANSFER_SOURCE/);
+  }
+});
+
 function transfer(overrides = {}) {
   return {
     transferId: "00000000-0000-4000-8000-000000000001",
