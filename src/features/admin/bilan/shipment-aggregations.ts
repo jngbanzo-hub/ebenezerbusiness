@@ -63,7 +63,7 @@ function analyticalShares(match: ShipmentTransitMatch, kind: CohortDirectCost["k
   const weights = new Map<string, number>();
   for (const p of groups.flatMap(g => g.parcels)) {
     const code = p.identity.canonicalCode;
-    const id = code.endsWith("KLZ") ? project(p) : code.endsWith("KKZ") ? null : parcelCohort(p);
+    const id = /(?:KLZ|KKZ)$/.test(code) ? project(p) : parcelCohort(p);
     const key = id ?? "UNRESOLVED";
     weights.set(key,(weights.get(key) ?? 0) + p.weightKg);
   }
