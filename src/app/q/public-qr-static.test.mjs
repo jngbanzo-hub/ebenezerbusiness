@@ -39,6 +39,15 @@ test("ASSIGNED passe le code et l'agence canoniques au moteur puis au DTO exista
   assert.doesNotMatch(resolver, /replace\(|substring\(|slice\(/);
 });
 
+test("un QR associé sans fiche ne prend pas le libellé des QR inconnus", () => {
+  const start = page.indexOf('if (state === "TRACKING_NOT_FOUND")');
+  assert.ok(start >= 0);
+  const block = page.slice(start, page.indexOf("\n  }", start));
+  assert.match(block, /return \{\s*title: "QR reconnu — suivi introuvable"/);
+  assert.doesNotMatch(block, /trackingCode|customerName|agency/);
+  assert.ok(page.indexOf('title: "QR non reconnu"') > start);
+});
+
 test("la fonction SQL est une lecture serveur minimale sans droit public", () => {
   assert.match(sql, /security definer/);
   assert.match(sql, /grant execute on function public\.resolve_qr_public\(text\) to service_role/);
