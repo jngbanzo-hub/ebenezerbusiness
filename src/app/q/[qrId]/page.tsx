@@ -64,6 +64,14 @@ function PublicQrState({ resolution }: { resolution: PublicQrResolution }) {
 }
 
 function getPublicContent(state: PublicQrResolution["state"]) {
+  if (state === "TRACKING_NOT_FOUND") {
+    return {
+      title: "QR reconnu — suivi introuvable",
+      message: "Aucune fiche de suivi public ne correspond actuellement à cette association.",
+      icon: AlertCircle,
+      glow: "none" as const
+    };
+  }
   if (state === "UNASSIGNED") {
     return {
       title: "QR officiel reconnu",
