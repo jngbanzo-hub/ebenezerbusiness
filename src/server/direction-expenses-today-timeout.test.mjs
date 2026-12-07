@@ -66,12 +66,12 @@ function directionFixture(readExpenses, { simulateTimeout = false } = {}) {
   };
   const source = readFileSync(new URL("./direction-summary.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} };
+  const testModule = { exports: {} };
   new Function("require", "module", "exports", compiled)((name) => {
     assert.ok(Object.hasOwn(stubs, name), `Unstubbed import: ${name}`);
     return stubs[name];
-  }, module, module.exports);
-  return { read: () => module.exports.readDirectionSummary(new Date("2026-09-24T07:00:00Z")), observed };
+  }, testModule, testModule.exports);
+  return { read: () => testModule.exports.readDirectionSummary(new Date("2026-09-24T07:00:00Z")), observed };
 }
 
 test("Dépenses du jour : marge propre de 6 s, autres sources toujours à 4,5 s", async () => {

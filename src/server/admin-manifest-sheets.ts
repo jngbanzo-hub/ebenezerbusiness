@@ -124,6 +124,29 @@ export async function readAdminManifestRange(range: string): Promise<unknown[][]
   return readManifestRange(config, range);
 }
 
+// A single Sheets snapshot: retain displayed business fields, but read the
+// underlying calendar date for A/L even when the sheet displays only dd/mm.
+export async function readShipmentRowsWithDates(range: string): Promise<unknown[][]> {
+  const config = getManifestGoogleSheetsConfig();
+  const token = await getGoogleAccessToken(config);
+  const params = new URLSearchParams({ ranges: range, fields: "sheets(data(rowData(values(formattedValue,effectiveValue))))" });
+  const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.spreadsheetId)}?${params}`, {
+    headers: { Authorization: `Bearer ${token}` }, cache: "no-store"
+  });
+  if (!res.ok) throw new Error("Lecture des dates d’expédition indisponible.");
+  const grid = z.object({sheets:z.array(z.object({data:z.array(z.object({rowData:z.array(z.object({
+    values:z.array(z.object({ formattedValue:z.string().optional(), effectiveValue:z.object({numberValue:z.number().optional()}).optional() })).optional()
+  })).optional()})).length(1)})).length(1)}).parse(await res.json());
+  return (grid.sheets[0].data[0].rowData ?? []).map((row,r) => (row.values ?? []).map((cell,i) => {
+    if (i !== 0 && i !== 11) return cell.formattedValue;
+    const value = cell.effectiveValue?.numberValue ?? cell.formattedValue;
+    if (typeof value === "string" && /^\s*\d{1,2}\/\d{1,2}\s*$/.test(value)) {
+      throw new Error(`Année absente dans la source d’expédition, ligne ${r+1}, colonne ${i===0?"A":"L"}.`);
+    }
+    return value;
+  }));
+}
+
 export async function readCanonicalManifestRange(range: string): Promise<unknown[][]> {
   const config = getManifestGoogleSheetsConfig();
   const spreadsheetId = emptyToUndefined(process.env.GOOGLE_SHEETS_PAYMENTS_SOURCE_SPREADSHEET_ID);

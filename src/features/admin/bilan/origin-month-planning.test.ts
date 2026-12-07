@@ -43,13 +43,17 @@ test("configuration only prefills a draft with blank prefix and automatic period
   }
 });
 
-test("explicit future registry identity becomes configured and selectable on reload, with no prefix reuse", () => {
+test("explicit future registry identity becomes configured and selectable on reload, with year-scoped prefix reuse", () => {
   const future: OriginMonth = { ...rows[0], registryId: "fixture-future", id: "2027-03", prefix: "ZX", year: 2027, month: 3, label: "Mars 2027" };
   const reloaded = [...rows, future];
   validateCohortDefinitions(reloaded);
   assert.equal(planOriginYear(2027, reloaded)[2].configured, future);
-  assert.equal(createBilanFilters("ZX", reloaded).cohort, "ZX");
-  assert.throws(() => validateCohortDefinitions([...rows, { ...future, prefix: "MR" }]));
+  assert.equal(createBilanFilters("ZX", reloaded).cohort, "2027-03");
+  assert.doesNotThrow(() => validateCohortDefinitions([...rows, { ...future, prefix: "MR" }]));
+  const reused = [...rows, { ...future, prefix: "MR" }];
+  assert.throws(() => createBilanFilters("MR", reused), /NON RÉSOLUE/);
+  assert.equal(createBilanFilters("2027-03", reused).cohort, "2027-03");
+  assert.throws(() => validateCohortDefinitions([...reloaded, { ...future, month: 4, id: "2027-04" }]));
   assert.throws(() => validateCohortDefinitions([...rows, { ...future, month: 1, id: "2027-01" }]));
   assert.equal(planOriginYear(2027, [{ ...future, active: false }])[2].configured?.active, false);
 });
