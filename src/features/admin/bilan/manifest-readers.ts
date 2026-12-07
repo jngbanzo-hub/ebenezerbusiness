@@ -14,7 +14,16 @@ import { parseShipmentGroups } from "./shipment-groups";
 const MANIFEST_AGENCIES = ["FIH", "LSHI", "KLZ"] as const;
 
 export async function readBilanManifestParcels(source: BilanRangeReader, agency: BilanAgency) {
-  return readSafely(() => source.read({ spreadsheet: "MANIFESTE_EXPEDITION_COO", range: `${agency}!A2:F` }), agency, (rows) => adaptManifestParcelRows(rows, agency, 2));
+  let qr1618SourceVerified = false;
+  const result = await readSafely(() => source.read({ spreadsheet: "MANIFESTE_EXPEDITION_COO", range: agency === "KLZ" ? "KLZ!A2:H" : `${agency}!A2:F` }), agency, rows => {
+    // Documentary evidence only; never inject a parcel into activity, revenue or stock.
+    const row = rows[985 - 2];
+    qr1618SourceVerified = agency === "KLZ" && !!row && sheetDate(row[0]) === "2026-09-24"
+      && !text(row[1]) && numeric(row[4]) === 5 && text(row[7]) === "1618"
+      && rows.filter(r => text(r[7]) === "1618").length === 1;
+    return adaptManifestParcelRows(rows, agency, 2);
+  });
+  return { ...result, qr1618SourceVerified };
 }
 
 export function adaptManifestParcelRows(rows: readonly (readonly unknown[])[], agency: BilanAgency, firstRow = 2): BilanReadResult<BilanManifestParcel> {
