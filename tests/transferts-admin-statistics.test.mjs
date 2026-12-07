@@ -39,6 +39,24 @@ test("une lecture invalide ou partielle ne peut pas produire des totaux complets
   }
 });
 
+test("ignore uniquement les lignes modèles intégralement vides avec Annulé décoché", () => {
+  const fields = [...Object.keys(transfer()), "beneficiaryPhone", "transferRequestId"];
+  const empty = Object.fromEntries(fields.map(key => [key, key === "cancelled" ? false : ""]));
+  const actual = transfer();
+  assert.deepEqual(statistics.parseAdminTransfers([...Array(999).fill(empty), actual]),
+    statistics.parseAdminTransfers([actual]));
+  for (const key of fields) {
+    const missing = { ...empty };
+    delete missing[key];
+    for (const row of [missing, { ...empty, [key]: key === "cancelled" ? true : "x" }]) {
+      assert.throws(() => statistics.parseAdminTransfers([actual, row]), /INCOMPLETE_TRANSFER_SOURCE/);
+    }
+  }
+  for (const row of [{ ...empty, fees: 0 }, { ...empty, observation: " " }, { ...empty, unknownField: "" }]) {
+    assert.throws(() => statistics.parseAdminTransfers([row]), /INCOMPLETE_TRANSFER_SOURCE/);
+  }
+});
+
 function transfer(overrides = {}) {
   return {
     transferId: "00000000-0000-4000-8000-000000000001",
