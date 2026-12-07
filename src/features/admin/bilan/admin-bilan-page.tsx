@@ -17,6 +17,7 @@ import { loadAdminBilan } from "./bilan-client";
 import { formatBilanStatus, monthPeriod, type BilanPayload, type BilanStatus } from "./bilan-ui";
 import type { OriginMonth } from "./cohort-catalog";
 import { loadOriginMonths } from "./origin-month-client";
+import { getAdminPeriodRange } from "../period";
 import { buildBilanFilterQuery, createBilanFilters, createBilanRequestGuard, type BilanFilters } from "./bilan-filter-state";
 
 const field = "mt-2 h-11 w-full rounded-md border border-white/15 bg-white/[0.05] px-3 text-white outline-none focus:border-accent";
@@ -29,7 +30,7 @@ export function AdminBilanPage() {
   const [definitions, setDefinitions] = useState<readonly OriginMonth[]>([]);
   const [filters, setFilters] = useState<BilanFilters>({ cohort: "", mode: "MONTH", from: "", to: "" });
   const requests = useRef(createBilanRequestGuard());
-  const definition = definitions.find(item => item.id === filters.cohort) ?? definitions.find(item => item.prefix === filters.cohort);
+  const definition = definitions.find(item => item.id === filters.cohort);
   const bounds = useMemo(() => definition ? monthPeriod(definition.year, definition.month) : { from: "", to: "" }, [definition]);
 
   useEffect(() => { let active = true; void (async () => { try {
@@ -37,8 +38,10 @@ export function AdminBilanPage() {
     if (!session?.user || !session.access_token) return router.replace("/auth/sign-in");
     await getAdminProfile(session.user);
     const months = await loadOriginMonths(session.access_token);
-    const initial = months.find(item => item.prefix === "AT" && item.year === 2026) ?? months.find(item => item.active) ?? months[0];
-    if (active) { token.current = session.access_token; setDefinitions(months); setFilters(createBilanFilters(initial.prefix, months)); setReady(true); }
+    const today = getAdminPeriodRange("TODAY").startDate.slice(0,7);
+    const initial = months.filter(item => item.active && item.id <= today).sort((a,b)=>b.id.localeCompare(a.id))[0];
+    if (!initial) throw new Error("Aucune cohorte active pour la période écoulée.");
+    if (active) { token.current = session.access_token; setDefinitions(months); setFilters(createBilanFilters(initial.id, months)); setReady(true); }
   } catch (cause) { if (active) setError(cause instanceof Error ? cause.message : "Registre indisponible — Bilan non certifié."); }
   })(); return () => { active = false; token.current = ""; }; }, [router]);
   useEffect(() => { if (ready) void load(); }, [ready, filters.cohort]); // eslint-disable-line react-hooks/exhaustive-deps

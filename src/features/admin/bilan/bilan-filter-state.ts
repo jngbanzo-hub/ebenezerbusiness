@@ -11,14 +11,18 @@ export type BilanFilters = Readonly<{
 }>;
 
 // A cohort change replaces the whole selection, including any custom range.
+export function findBilanSelection(key: string, definitions: readonly CohortDefinition[]) {
+  const matches = definitions.filter(item => item.id === key || item.prefix === key);
+  return matches.length === 1 ? matches[0] : undefined;
+}
 export function createBilanFilters(prefix: string, definitions: readonly CohortDefinition[]): BilanFilters {
-  const cohort = definitions.find((item) => item.id === prefix) ?? definitions.find((item) => item.prefix === prefix);
+  const cohort = findBilanSelection(prefix, definitions);
   if (!cohort) throw new Error("COHORTE NON RÉSOLUE");
   return { cohort: cohort.id, mode: "MONTH", ...monthPeriod(cohort.year, cohort.month) };
 }
 
 export function buildBilanFilterQuery(filters: BilanFilters, definitions: readonly CohortDefinition[]) {
-  const definition = definitions.find((item) => item.id === filters.cohort) ?? definitions.find((item) => item.prefix === filters.cohort);
+  const definition = findBilanSelection(filters.cohort, definitions);
   if (!definition) throw new Error("COHORTE NON RÉSOLUE");
   const period = filters.mode === "MONTH" ? monthPeriod(definition.year, definition.month) : filters;
   const query = buildBilanQuery(definition.id, period, filters.mode);

@@ -48,10 +48,10 @@ function fixture() {
       return query;
     },
   };
-  const module = { exports: {} };
+  const testModule = { exports: {} };
   vm.runInNewContext(compiled, {
-    module,
-    exports: module.exports,
+    module: testModule,
+    exports: testModule.exports,
     require(name) {
       if (name === "server-only") return {};
       if (name === "@supabase/supabase-js") return { createClient: () => client };
@@ -60,7 +60,7 @@ function fixture() {
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: "https://example.test", SUPABASE_SERVICE_ROLE_KEY: "test" } },
     Date, Map, Set, Error,
   });
-  return { ...module.exports, beneficiaries, saved, writes };
+  return { ...testModule.exports, beneficiaries, saved, writes };
 }
 
 test("direct certification persists verified agencies, exact manual amounts and status on reload", async () => {

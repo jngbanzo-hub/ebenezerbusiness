@@ -256,8 +256,11 @@ function statisticalParcelIdentity(row: ShipmentStatisticRow, code: string) {
 function text(value: unknown) { return typeof value === "string" ? value.trim() : String(value ?? "").trim(); }
 function number(value: unknown) { const parsed = Number(text(value).replace(/[^\d,.-]/g, "").replace(",", ".")); return Number.isFinite(parsed) ? parsed : 0; }
 function normalizeDate(value: unknown) {
-  const raw = text(value); const match = raw.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
-  if (match) { const year = match[3] ? (match[3].length === 2 ? `20${match[3]}` : match[3]) : String(new Date().getFullYear()); return `${year}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`; }
+  if (typeof value === "number" && Number.isFinite(value) && value >= 1 && value < 2958466) {
+    return new Date((Math.floor(value)-25569)*86400000).toISOString().slice(0,10);
+  }
+  const raw = text(value); const match = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (match) { const year = match[3].length === 2 ? `20${match[3]}` : match[3]; return `${year}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`; }
   return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null;
 }
 function parseParcelCount(...values: unknown[]) { for (const value of values) { const match = text(value).match(/(\d+)\s*(?:COLIS|PCS)/i); if (match) return Number(match[1]); } return null; }

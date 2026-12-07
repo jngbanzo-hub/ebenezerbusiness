@@ -7,7 +7,8 @@ import { getSupabaseBrowserClient } from "@/features/agent/supabase";
 
 type Beneficiary={beneficiary_id:string;display_name:string;agency:"COO"|"FIH"|"LSHI"|"KLZ";auth_agent_id:string|null};
 type Decision={beneficiary_id:string;amount_usd:number|null;status:string;note:string|null};
-export function AdminMonthlyBonusPage(){const[month,setMonth]=useState("2026-08"),[people,setPeople]=useState<Beneficiary[]>([]),[amounts,setAmounts]=useState<Record<string,string>>({}),[message,setMessage]=useState("");
+import { getAdminPeriodRange } from "../period";
+export function AdminMonthlyBonusPage(){const[month,setMonth]=useState(()=>getAdminPeriodRange("TODAY").startDate.slice(0,7)),[people,setPeople]=useState<Beneficiary[]>([]),[amounts,setAmounts]=useState<Record<string,string>>({}),[message,setMessage]=useState("");
 async function token(){const{data:{session}}=await getSupabaseBrowserClient().auth.getSession();if(!session?.access_token)throw new Error("Session Admin requise.");return session.access_token;}
 async function load(){setMessage("Chargement…");try{const response=await fetch(`/api/admin/bilan/bonuses?monthOrigin=${month}`,{headers:{Authorization:`Bearer ${await token()}`},cache:"no-store"});const body=await response.json() as {beneficiaries?:Beneficiary[];decisions?:Decision[];code?:string};if(!response.ok)throw new Error(body.code??"Source indisponible.");setPeople(body.beneficiaries??[]);setAmounts(Object.fromEntries((body.beneficiaries??[]).map(person=>[person.beneficiary_id,String((body.decisions??[]).find(item=>item.beneficiary_id===person.beneficiary_id)?.amount_usd??"")])));setMessage("");}catch(cause){setMessage(cause instanceof Error?cause.message:"Source indisponible.");}}
 useEffect(()=>{void load();},[month]); // eslint-disable-line react-hooks/exhaustive-deps

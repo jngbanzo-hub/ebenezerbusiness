@@ -34,7 +34,7 @@ export function validateCohortDefinitions(definitions: readonly CohortDefinition
   if (!definitions.length) throw new Error("BILAN_REGISTRY_UNAVAILABLE");
   const periods = new Set<string>();
   for (const row of definitions) {
-    const expectedMonth = { JA: 1, FE: 2, MR: 3, AV: 4, MA: 5, JN: 6, JL: 7, AT: 8, SE: 9, OT: 10, NV: 11, DC: 12 }[row.prefix as keyof typeof MONTH_BY_PREFIX];
+    const expectedMonth = MONTH_BY_PREFIX[row.prefix as keyof typeof MONTH_BY_PREFIX];
     if (!/^[A-Z]{2,8}$/.test(row.prefix) || !Number.isInteger(row.year) || row.year < 2000 || row.year > 2199 ||
         !Number.isInteger(row.month) || row.month < 1 || row.month > 12 || !row.label.trim() || row.label.length > 80 ||
         row.id !== `${row.year}-${String(row.month).padStart(2, "0")}` || periods.has(row.id) || (expectedMonth !== undefined && expectedMonth !== row.month)) throw new Error("BILAN_REGISTRY_INVALID");
@@ -44,4 +44,4 @@ export function validateCohortDefinitions(definitions: readonly CohortDefinition
   }
 }
 
-const MONTH_BY_PREFIX = Object.freeze({ JA: 1, FE: 2, MR: 3, AV: 4, MA: 5, JN: 6, JL: 7, AT: 8, SE: 9, OT: 10, NV: 11, DC: 12 });
+export const MONTH_BY_PREFIX = Object.freeze({ JA: 1, FE: 2, MR: 3, AV: 4, MA: 5, JN: 6, JL: 7, AT: 8, SE: 9, OT: 10, NV: 11, DC: 12 });

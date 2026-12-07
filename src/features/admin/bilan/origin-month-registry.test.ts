@@ -17,7 +17,7 @@ const months: OriginMonth[] = TEST_COHORTS.map(row => ({ ...row, registryId: act
 
 for (const [prefix, period, end] of [["MR","2026-03","31"],["AV","2026-04","30"],["MA","2026-05","31"],["JN","2026-06","30"],["JL","2026-07","31"],["AT","2026-08","31"],["SE","2026-09","30"],["OT","2026-10","31"],["NV","2026-11","30"],["DC","2026-12","31"],["JA","2027-01","31"],["FE","2027-02","28"]]) {
   test(`${prefix} : résolution, interface, API et Direction partagent ${period}`, () => withBilanCohorts(months, () => {
-    const resolved = resolveCohort(`${prefix}00126B`);
+    const resolved = resolveCohort(`${prefix}001${period.slice(2,4)}B`);
     assert.equal(resolved.state,"RESOLVED");
     if (resolved.state === "RESOLVED") assert.equal(resolved.definition.id,period);
     const filters = createBilanFilters(prefix,months);
@@ -37,12 +37,12 @@ test("aucun registre implicite, vide ou préfixe inventé OC", () => {
 });
 
 test("ajout futur explicite et désactivation conservent la résolution historique", () => {
-  const catalog = [...months.map(row=>({...row,active:false})),{id:"2027-02" as const,prefix:"FB",year:2027,month:2,label:"Février 2027",active:true}];
+  const catalog = [...months.map(row=>({...row,active:false})),{id:"2028-02" as const,prefix:"FB",year:2028,month:2,label:"Février 2028",active:true}];
   withBilanCohorts(catalog,() => {
     assert.equal(resolveCohort("AT00126").state,"RESOLVED");
     const parsed = parseBilanApiQuery("https://test.invalid/api/admin/bilan?cohort=FB");
     assert.equal(parsed.state,"VALID");
-    if(parsed.state==="VALID") assert.deepEqual(parsed.query.period,{from:"2027-02-01",to:"2027-02-28"});
+    if(parsed.state==="VALID") assert.deepEqual(parsed.query.period,{from:"2028-02-01",to:"2028-02-29"});
   });
 });
 
@@ -61,7 +61,7 @@ test("catalogue refuse collisions, doublons, dates invalides et identités incoh
   for(const invalid of [{...base,prefix:""},{...base,month:13},{...base,year:1999},{...base,id:"2027-07" as const}]) {
     assert.throws(()=>validateCohortDefinitions([invalid]),/REGISTRY_INVALID/);
   }
-  for(const invalid of [{...base,id:"2028-01" as const,year:2028,month:1}, {...base,prefix:"XX"}, {...base,id:"2028-01" as const,year:2028,month:1,prefix:"JLA"}]) {
+  for(const invalid of [{...base,id:"2028-01" as const,year:2028,month:1}, {...base,prefix:"XX"}, {...base,id:"2026-01" as const,year:2026,month:1,prefix:"JLA"}]) {
     assert.throws(()=>validateCohortDefinitions([...months,invalid]),/REGISTRY_INVALID/);
   }
 });
@@ -80,9 +80,10 @@ for(const status of [401,403] as const) test(`registre inaccessible sans Admin (
 test("Admin : lecture complète, ajout explicite et attribution de l’acteur serveur", async () => {
   const writes: unknown[]=[];
   const handlers=createOriginMonthHandlers({authorize:async()=>admin,read:async()=>months,create:async(input,by)=>{writes.push({input,by});},update:async(input,by)=>{writes.push({input,by});}});
-  assert.equal((await (await handlers.GET(request("GET"))).json()).months.length,7);
-  assert.equal((await handlers.POST(request("POST",{prefix:" fb ",year:2027,month:2,label:"Février 2027"}))).status,200);
-  assert.deepEqual(writes,[{input:{prefix:"FB",year:2027,month:2,label:"Février 2027"},by:actor}]);
+  assert.equal(months.length,12);
+  assert.deepEqual((await (await handlers.GET(request("GET"))).json()).months,months);
+  assert.equal((await handlers.POST(request("POST",{prefix:" fb ",year:2028,month:2,label:"Février 2028"}))).status,200);
+  assert.deepEqual(writes,[{input:{prefix:"FB",year:2028,month:2,label:"Février 2028"},by:actor}]);
   assert.equal((await handlers.PATCH(request("PATCH",{id:actor,label:"Historique",active:false}))).status,200);
   assert.equal(writes.length,2);
 });

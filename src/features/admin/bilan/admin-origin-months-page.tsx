@@ -17,7 +17,10 @@ export function AdminOriginMonthsPage() {
   const [labels, setLabels] = useState<Record<string, string>>({});
   const flight = useRef(false);
   const prefixInput = useRef<HTMLInputElement>(null);
-  const calendar = planOriginYear(2027, months);
+  const currentYear = Number(new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Africa/Porto-Novo" }).format(new Date()));
+  const [calendarYear, setCalendarYear] = useState(currentYear);
+  const years = Array.from(new Set([...months.map(row => row.year), calendarYear, ...Array.from({ length: 5 }, (_, i) => currentYear + i)])).sort((a,b) => a-b);
+  const calendar = planOriginYear(calendarYear, months);
   const draftPeriod = draftMonthPeriod(form.year, form.month);
   async function sessionToken() {
     const { data: { session } } = await getSupabaseBrowserClient().auth.getSession();
@@ -56,7 +59,8 @@ export function AdminOriginMonthsPage() {
     {message ? <p role="status" className="mt-4 text-amber-100">{message}</p> : null}
     {ready ? <>
       <GlassPanel className="mt-6 p-5">
-        <h2 className="text-xl">Calendrier 2027</h2>
+        <h2 className="text-xl">Calendrier {calendarYear}</h2>
+        <label>Année du calendrier<select className={field} value={calendarYear} onChange={e=>setCalendarYear(Number(e.target.value))}>{years.map(year=><option key={year} value={year}>{year}</option>)}</select></label>
         <p className="mt-2 text-sm text-muted-foreground">Les mois à configurer ne sont pas des cohortes du Bilan. Un préfixe métier explicite doit être enregistré avant leur utilisation. Après ajout, rechargez le Bilan pour les retrouver.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{calendar.map(slot => <section key={slot.month} className="rounded-lg border border-white/15 p-4">
           <h3 className="font-semibold">{slot.label}</h3>

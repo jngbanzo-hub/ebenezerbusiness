@@ -39,7 +39,7 @@ test("diagnostic explicite réservé à l'Admin et conservé dans la réponse", 
 });
 
 function routeWithStubs(authResult, readResult) {
-  const module = { exports: {} };
+  const testModule = { exports: {} };
   let reads = 0;
   class AdminExpenseReadError extends Error {
     constructor(code) { super(code); this.code = code; }
@@ -62,14 +62,14 @@ function routeWithStubs(authResult, readResult) {
     }
   };
   vm.runInNewContext(compiled, {
-    module, exports: module.exports,
+    module: testModule, exports: testModule.exports,
     require: (name) => {
       assert.ok(Object.hasOwn(imports, name), `import inattendu : ${name}`);
       return imports[name];
     },
     URL, Response, Request, fetch, performance, Set, Array, Math
   });
-  return { GET: module.exports.GET, reads: () => reads, AdminExpenseDiagnosticTimeout };
+  return { GET: testModule.exports.GET, reads: () => reads, AdminExpenseDiagnosticTimeout };
 }
 
 const admin = { authorized: true, userId: "admin-id", email: "admin@example.test", agency: "COO" };
