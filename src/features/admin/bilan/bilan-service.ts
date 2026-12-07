@@ -21,6 +21,7 @@ import { aggregateCohortPayments, aggregatePeriodReceiptsUsd } from "./payment-a
 import { aggregateReadAnomalies } from "./quality-aggregations";
 import { calculateAgencyProfits, calculateAutomaticKlzShipmentCost, calculateCertifiedCohortRevenue, calculateRealProfit, calculateTheoreticalReceivable } from "./revenue-aggregations";
 import { calculateDeclarantDirectCosts, calculateFihDhlDeclarantDirectCosts, calculateLshiDhlDeclarantDirectCosts, calculateTransitDirectCosts, summarizeOfficialTransit, summarizeShipmentStructure } from "./shipment-aggregations";
+import { certifiedCostProjection } from "./shipment-cost-projection";
 import { aggregateShipmentByAgency } from "./shipment-by-agency";
 import { getBilanCohorts } from "./cohort-registry";
 import { countRows, logDirectionSubread, measureDirectionSubread } from "@/server/direction-subread-telemetry";
@@ -64,7 +65,8 @@ export async function buildAdminBilan(query: BilanApiQuery, admin: AuthorizedAdm
   const reconciliation = reconcileOfficialTransit(officialRead.rows, shipmentsRead.rows);
   const fihDhlReconciliation = reconcileFihDhlOfficial(fihDhlOfficialRead.rows, shipmentsRead.rows);
   const transit = summarizeOfficialTransit(officialRead.rows);
-  const directCosts = [...calculateDeclarantDirectCosts(shipmentsRead.rows), ...calculateFihDhlDeclarantDirectCosts(fihDhlReconciliation.matches), ...calculateLshiDhlDeclarantDirectCosts(reconciliation.matches), ...calculateTransitDirectCosts(reconciliation.matches), calculateAutomaticKlzShipmentCost(shipment.KLZ.registeredWeightKg, query.cohort.id)];
+  const project = certifiedCostProjection(manifestRows, shipmentsRead.rows);
+  const directCosts = [...calculateDeclarantDirectCosts(shipmentsRead.rows), ...calculateFihDhlDeclarantDirectCosts(fihDhlReconciliation.matches), ...calculateLshiDhlDeclarantDirectCosts(reconciliation.matches, project), ...calculateTransitDirectCosts(reconciliation.matches, project), calculateAutomaticKlzShipmentCost(shipment.KLZ.registeredWeightKg, query.cohort.id)];
   const periodExpenses = query.period ? aggregatePeriodExpenses(expensesRead.rows, query.period) : null;
   const quality = collectQuality(query, { fih, lshi, klz, shipmentsRead, officialRead, fihDhlOfficialRead, airFreightRead, paymentsRead, expensesRead }, activity.anomalies, shipment.qualityIssues, payments.anomalies, periodExpenses?.anomalies ?? []);
   const cohortCosts = directCosts.filter((cost) => cost.cohortId === query.cohort.id);

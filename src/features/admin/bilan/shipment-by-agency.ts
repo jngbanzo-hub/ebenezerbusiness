@@ -88,7 +88,7 @@ export function aggregateShipmentByAgency(
       if (source.agency !== agency) continue;
       registeredWeightKg += source.weightKg;
       const exactKey = identityKey(cohortId, agency, source.code);
-      const projectedCode = agency === "KLZ" ? `${source.code}KLZ` : null;
+      const projectedCode = analyticalProjection(agency, source.code);
       const projectedKey = projectedCode ? identityKey(cohortId, agency, projectedCode) : null;
       const exact = shipped.get(exactKey) ?? [];
       const projected = projectedKey ? shipped.get(projectedKey) ?? [] : [];
@@ -292,6 +292,10 @@ function cohortOf(code: string, businessYear?: number) {
   return cohort.state === "RESOLVED" ? cohort.definition.id : null;
 }
 function identityKey(cohortId: CohortId, agency: BilanAgency, code: string) { return `${cohortId}|${agency}|${code}`; }
+// Construct from a native identity; never infer a native identity by trimming a shipment code.
+export function analyticalProjection(agency: BilanAgency, nativeCode: string) {
+  return agency === "KLZ" ? `${nativeCode}KLZ` : null;
+}
 function shipmentKeyAgency(key: string) { return key.split("|")[1] as BilanAgency; }
 function unique(values: readonly number[]) { return Array.from(new Set(values)); }
 function sum(values: readonly number[]) { return values.reduce((total, value) => total + value, 0); }
