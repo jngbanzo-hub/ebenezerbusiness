@@ -102,12 +102,14 @@ export async function readCanonicalPaymentsByRequestIds(requestIds: readonly str
   return result;
 }
 
-export async function readAdminPayments(trace?: OperationPerformanceTrace): Promise<AdminPayment[]> {
+export async function readAdminPayments(trace?: OperationPerformanceTrace, requireCompleteSites = false): Promise<AdminPayment[]> {
   const config = getAdminGoogleSheetsConfig();
   const valueRanges = trace
     ? await trace.measure("google_sheets", () => readPaymentSheetRanges(config))
     : await readPaymentSheetRanges(config);
   const payments: AdminPayment[] = [];
+
+  if (requireCompleteSites && !completePaymentSites(valueRanges)) throw new Error("BILAN_PAYMENT_SITES_INCOMPLETE");
 
   for (const site of ADMIN_SITES) {
     const valueRange = valueRanges.find(
@@ -124,6 +126,12 @@ export async function readAdminPayments(trace?: OperationPerformanceTrace): Prom
   }
 
   return payments;
+}
+
+export function completePaymentSites(ranges: readonly GoogleValueRange[]) {
+  return ranges.length === ADMIN_SITES.length && ADMIN_SITES.every(site =>
+    ranges.filter(r => getSiteFromRange(r.range) === site && /^A2:P\d*$/.test(r.range?.split("!")[1] ?? "") &&
+      (r.values === undefined || (Array.isArray(r.values) && r.values.every(Array.isArray)))).length === 1);
 }
 
 export async function readAdminPaymentWindow(

@@ -45,7 +45,7 @@ export async function buildAdminBilan(query: BilanApiQuery, admin: AuthorizedAdm
     measureDirectionSubread("transit_officiel", () => readBilanOfficialTransit(sheetsSource), countRows),
     measureDirectionSubread("fih_dhl_officiel", () => readBilanFihDhlOfficial(sheetsSource), countRows),
     measureDirectionSubread("fret_aerien", () => readBilanAirFreight(sheetsSource), countRows),
-    measureDirectionSubread("encaissements", () => readBilanPayments(() => readAdminPayments()), countRows),
+    measureDirectionSubread("encaissements", () => readBilanPayments(() => readAdminPayments(undefined, true)), countRows),
     query.period ? measureDirectionSubread("depenses", () => readBilanExpenses(() => readAllExpenses(admin, query.period!)), countRows) : Promise.resolve({ rows: [], anomalies: [], readStatus: "COMPLETE" } as const),
     measureDirectionSubread("primes", () => readMonthlyAgentBonuses(`${query.cohort.year}-${String(query.cohort.month).padStart(2, "0")}`), countRows)
   ]);
