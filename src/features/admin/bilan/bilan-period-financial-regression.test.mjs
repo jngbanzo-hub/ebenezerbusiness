@@ -32,7 +32,7 @@ const expenses = cohorts.flatMap(([, month]) => ["COO", ...agencies].flatMap((ag
   statut: "VALIDÉ", annulee: false, corrigee: false
 }))));
 
-function loadVersion(baseline) {
+function loadVersion(revision, legacy = false) {
   const cache = new Map();
   const readRange = async range => {
     if (range.startsWith("EXPÉDITION!")) return shipments;
@@ -43,9 +43,13 @@ function loadVersion(baseline) {
   };
   const stubs = {
     "server-only": {},
+    "@/server/direction-subread-telemetry": {measureDirectionSubread:(_,fn)=>fn(),logDirectionSubread:()=>{},countRows:()=>0},
     "@/server/admin-manifest-sheets": { readCanonicalManifestRange: readRange, readAdminManifestRange: readRange },
     "@/server/admin-payments-sheets": { readAdminPayments: async () => payments },
-    "@/server/agent-expenses-apps-script": { readAdminExpenses: async () => ({ depenses: expenses, pagination: { totalPages: 1 } }) },
+    "@/server/agent-expenses-apps-script": { readAdminExpenses: async (_admin, filters) => {
+      const depenses=expenses.filter(row=>row.date>=filters.dateDebut && row.date<=filters.dateFin).map(row=>({...row,expenseRequestId:row.id}));
+      return {depenses,pagination:{page:1,totalPages:depenses.length?1:0,total:depenses.length,pageSize:100}};
+    } },
     "./monthly-bonus-reader": { readMonthlyAgentBonuses: async monthOrigin => ["COO", ...agencies].map(agency => ({
       id: `bonus-${agency}`, monthOrigin, agency, amountUsd: 10, status: "CERTIFIEE", agentId: `synthetic-${agency}`, agentName: "Synthétique"
     })) }
@@ -57,8 +61,8 @@ function loadVersion(baseline) {
     const filename = path.resolve(parent, `${request}.ts`);
     assert.equal(path.dirname(filename), directory);
     if (cache.has(filename)) return cache.get(filename).exports;
-    const source = baseline
-      ? execFileSync("git", ["show", `${auditedBaseline}:${path.relative(process.cwd(), filename)}`], { encoding: "utf8" })
+    const source = revision
+      ? execFileSync("git", ["show", `${revision}:${path.relative(process.cwd(), filename)}`], { encoding: "utf8" })
       : readFileSync(filename, "utf8");
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const mod = { exports: {} }; cache.set(filename, mod);
@@ -67,19 +71,20 @@ function loadVersion(baseline) {
   }
   const sql = readFileSync("local-preparation/supabase/bilan/024_bilan_origin_months.sql", "utf8");
   const definitions = [...sql.matchAll(/\('([A-Z]+)',(\d{4}),(\d{1,2}),'([^']+)'\)/g)].map(([,prefix,year,month,label])=>({prefix,year:Number(year),month:Number(month),label,id:`${year}-${month.padStart(2,"0")}`}));
-  const withRegistry = run => baseline ? run() : load("./cohort-registry").withBilanCohorts(definitions, run);
+  const withRegistry = run => legacy ? run() : load("./cohort-registry").withBilanCohorts(revision === "b400190" ? definitions : definitions.map(d=>d.id==="2027-01"?{...d,prefix:"JA"}:d), run);
   return { parse: url => withRegistry(()=>load("./bilan-api-query").parseBilanApiQuery(url)), build: (query,admin) => withRegistry(()=>load("./bilan-service").buildAdminBilan(query,admin)) };
 }
 
-test("services Bilan avant/après : résultats strictement identiques pour JL, AT, SE et plage interne", async () => {
-  const before = loadVersion(true), after = loadVersion(false);
+for(const [name,oldRev,newRev] of [["migration historique",auditedBaseline,"b400190"],["version publiée et correctif","5cdba3411228ca39b2d697bb8d309cc120eb61a4",null]]) test(name+" : résultats strictement identiques pour JL, AT, SE et plage interne", async () => {
+  const historical=oldRev===auditedBaseline;
+  const before = loadVersion(oldRev,historical), after = loadVersion(newRev);
   const admin = { authorized: true, userId: "synthetic-admin", agency: "COO", email: "test@example.invalid", role: "ADMIN" };
   for (const [prefix, month] of cohorts) {
     for (const custom of [false, true]) {
       const from = date(month, custom ? "10" : "01");
       const to = custom ? date(month, "20") : new Date(Date.UTC(2026, month, 0)).toISOString().slice(0, 10);
       const url = `https://example.test/api/admin/bilan?cohort=${prefix}&startDate=${from}&endDate=${to}`;
-      const oldQuery = before.parse(url), newQuery = after.parse(url + (custom ? "&periodMode=CUSTOM" : ""));
+      const oldQuery = before.parse(url + (!historical && custom ? "&periodMode=CUSTOM" : "")), newQuery = after.parse(url + (custom ? "&periodMode=CUSTOM" : ""));
       assert.equal(oldQuery.state, "VALID"); assert.equal(newQuery.state, "VALID");
       assert.deepEqual(newQuery.query, oldQuery.query);
       const oldResult = await before.build(oldQuery.query, admin), newResult = await after.build(newQuery.query, admin);

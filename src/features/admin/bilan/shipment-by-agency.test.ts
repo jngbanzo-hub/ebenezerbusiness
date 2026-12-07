@@ -110,14 +110,14 @@ test("ne réactive pas l’ancienne correction PDG et ne la généralise pas", (
 
 test("reproduit la référence historique AT sans activer une résolution PDG obsolète", () => {
   const manifests = [
-    manifest("ATF01", 1227, "FIH"), manifest("ATF02", 298, "FIH", 3),
-    manifest("ATL01", 5500, "LSHI", 4), manifest("AT24326", 1, "LSHI", 5), manifest("AT30126", 3, "LSHI", 6), manifest("AT102626", 10, "LSHI", 7),
-    manifest("ATK01", 842, "KLZ", 8), manifest("AT08026", 4, "KLZ", 9), manifest("AT11726", 2, "KLZ", 10), manifest("AT12726", 5, "KLZ", 11)
+    manifest("AT90126", 1227, "FIH"), manifest("AT90226", 298, "FIH", 3),
+    manifest("AT90326", 5500, "LSHI", 4), manifest("AT24326", 1, "LSHI", 5), manifest("AT30126", 3, "LSHI", 6), manifest("AT102626", 10, "LSHI", 7),
+    manifest("AT90426", 842, "KLZ", 8), manifest("AT08026", 4, "KLZ", 9), manifest("AT11726", 2, "KLZ", 10), manifest("AT12726", 5, "KLZ", 11)
   ];
   const shipments = shipmentRows([
-    ["01/09/2026", "DHL", "FIH", 1, 1227, "GROUPAGE 1\nATF01 : 1227kgs"],
-    ["02/09/2026", "DHL", "LSHI", 1, 5504, "GROUPAGE 2\nATL01 : 5500kgs\nAT24326 : 3kgs\nAT30126 : 1kgs"],
-    ["03/09/2026", "DHL", "LSHI", 1, 842, "GROUPAGE 3\nATK01KLZ : 842kgs"],
+    ["01/09/2026", "DHL", "FIH", 1, 1227, "GROUPAGE 1\nAT90126 : 1227kgs"],
+    ["02/09/2026", "DHL", "LSHI", 1, 5504, "GROUPAGE 2\nAT90326 : 5500kgs\nAT24326 : 3kgs\nAT30126 : 1kgs"],
+    ["03/09/2026", "DHL", "LSHI", 1, 842, "GROUPAGE 3\nAT90426KLZ : 842kgs"],
     ["04/09/2026", "DHL", "LSHI", 1, 2, "GROUPAGE 4\nAT11726KLZ : 2kgs"],
     ["05/09/2026", "DHL", "LSHI", 1, 5, "GROUPAGE 5\nAT11726KLZ : 5kgs"],
     ["06/09/2026", "DHL", "LSHI", 1, 10, "GROUPAGE 6\nAT108226 : 10kgs"],

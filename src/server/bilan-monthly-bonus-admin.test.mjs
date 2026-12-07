@@ -63,6 +63,22 @@ function fixture() {
   return { ...testModule.exports, beneficiaries, saved, writes };
 }
 
+test("48 mois : saisie, répétition et relecture sans écraser les décisions antérieures",async()=>{
+  const app=fixture();
+  for(let year=2027;year<=2030;year++)for(let m=1;m<=12;m++){
+    const monthOrigin=year+"-"+String(m).padStart(2,"0");
+    const decisions=app.beneficiaries.map((b,i)=>({beneficiaryId:b.beneficiary_id,amountUsd:i*m}));
+    for(let repeat=0;repeat<2;repeat++)await app.saveMonthlyBonusAdmin({monthOrigin,actorId:"admin",certify:true,decisions});
+    assert.equal((await app.readMonthlyBonusAdmin(monthOrigin)).decisions.length,4);
+  }
+  assert.equal(app.saved.size,192);
+  for(const row of app.saved.values()){
+    const i=app.beneficiaries.findIndex(b=>b.beneficiary_id===row.beneficiary_id);
+    assert.equal(row.amount_usd,i*Number(row.month_origin.slice(5,7)));
+    assert.equal(row.status,"CERTIFIEE");
+  }
+});
+
 test("direct certification persists verified agencies, exact manual amounts and status on reload", async () => {
   const app = fixture();
   const decisions = [

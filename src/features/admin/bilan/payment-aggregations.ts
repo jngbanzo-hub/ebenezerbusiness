@@ -15,7 +15,7 @@ export function aggregateCohortPayments(payments: readonly BilanPayment[], cohor
       continue;
     }
     if (paymentCohort.definition.id !== cohortId) continue;
-    const key = payment.paymentRequestId.trim() ? `REQUEST:${payment.paymentRequestId.trim().toLowerCase()}` : `SOURCE:${payment.sourceReference}`;
+    const key = paymentKey(payment);
     if (!deduplicated.has(key)) deduplicated.set(key, payment);
   }
   const rows = Array.from(deduplicated.values());
@@ -44,7 +44,20 @@ export function aggregateCohortPayments(payments: readonly BilanPayment[], cohor
 }
 
 export function aggregatePeriodReceiptsUsd(payments: readonly BilanPayment[], period: Readonly<{ from: string; to: string }>) {
-  return money(sum(payments.filter((payment) => payment.paymentDate.slice(0, 10) >= period.from && payment.paymentDate.slice(0, 10) <= period.to).map(({ paidAmount }) => paidAmount)));
+  const unique = new Map<string, BilanPayment>();
+  for (const payment of payments) {
+    const day = businessDay.format(new Date(payment.paymentDate));
+    if (day < period.from || day > period.to) continue;
+    const key = paymentKey(payment);
+    if (!unique.has(key)) unique.set(key, payment);
+  }
+  return money(sum(Array.from(unique.values(), ({ paidAmount }) => paidAmount)));
+}
+
+const businessDay = new Intl.DateTimeFormat("en-CA", {timeZone:"Africa/Porto-Novo",year:"numeric",month:"2-digit",day:"2-digit"});
+
+function paymentKey(payment: BilanPayment) {
+  return payment.paymentRequestId.trim() ? `REQUEST:${payment.paymentRequestId.trim().toLowerCase()}` : `SOURCE:${payment.sourceReference}`;
 }
 
 function sum(values: readonly number[]) { return values.reduce((total, value) => total + value, 0); }

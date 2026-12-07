@@ -14,8 +14,9 @@ test("page Admin et navigation Bilan sont additives",()=>{assert.match(page,/Adm
 test("mois historiques et futurs proviennent du registre officiel de la requête", () => {
   const cohorts = getBilanCohorts();
   assert.deepEqual(cohorts.map(item => [item.prefix, item.id]), [
+    ["MR", "2026-03"], ["AV", "2026-04"], ["MA", "2026-05"], ["JN", "2026-06"],
     ["JL", "2026-07"], ["AT", "2026-08"], ["SE", "2026-09"],
-    ["OT", "2026-10"], ["NV", "2026-11"], ["DC", "2026-12"], ["JN", "2027-01"]
+    ["OT", "2026-10"], ["NV", "2026-11"], ["DC", "2026-12"], ["JA", "2027-01"], ["FE", "2027-02"]
   ]);
   const august = cohorts.find(item => item.prefix === "AT");
   assert.ok(august);
