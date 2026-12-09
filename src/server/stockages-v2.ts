@@ -132,8 +132,8 @@ export async function readAdminStorageParcels(agency: StorageAgency) {
   };
 }
 
-export async function readStorageReportEvents(from: string, to = from, agency?: string, transport?: typeof fetch) {
-  const client = serviceClient(transport);
+export async function readStorageReportEvents(from: string, to = from, agency?: string) {
+  const client = serviceClient();
   const events = (await readExhaustivePages<Record<string, unknown>>(async (offset, end) => {
     let query = client
       .from("stockage_events")
@@ -217,13 +217,13 @@ async function rpc(name: string, args: Record<string, unknown>, diagnosticContex
   return (data ?? {}) as RpcResult;
 }
 
-function serviceClient(transport?: typeof fetch) {
+function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new StockagesV2Error("STORAGE_SERVICE_NOT_CONFIGURED", 503);
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
-    global: { fetch: transport ?? noStoreFetch }
+    global: { fetch: noStoreFetch }
   }).schema("public");
 }
 
