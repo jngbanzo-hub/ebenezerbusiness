@@ -35,7 +35,8 @@ export type DailyAgencyReport = Readonly<{
 const ARRIVALS = new Set(["MANUAL_ARRIVAL_RECORDED", "ARRIVAGE_ACHEMINEMENT"]);
 const DEPARTURES = new Set(["CONFIRMED_DELIVERY_RECORDED", "SORTIE_APRES_PAIEMENT_TOTAL_DESTINATION", "SORTIE_APRES_REMISE_COLIS_PAYE_COO", "SORTIE_APRES_REMISE_ACHEMINEMENT"]);
 
-export function buildDailyAgencyReport(input: { agency: ReportAgency; payments: AdminPayment[]; expenses: AdminExpenseListResponse["depenses"]; storageEvents: StorageReportEvent[]; cash: DailyAgencyReport["cash"]; storage?: DailyAgencyReport["storage"]; adjustments?: DailyAgencyReport["adjustments"]; notes?: DailyAgencyReport["notes"] }): DailyAgencyReport {
+export type ReportExpense = Pick<AdminExpenseListResponse["depenses"][number],"agence"|"id"|"annulee"|"categorie"|"montant"|"devise"|"description"|"observation"|"agent"|"reference">;
+export function buildDailyAgencyReport(input: { agency: ReportAgency; payments: AdminPayment[]; expenses: ReportExpense[]; storageEvents: StorageReportEvent[]; cash: DailyAgencyReport["cash"]; storage?: DailyAgencyReport["storage"]; adjustments?: DailyAgencyReport["adjustments"]; notes?: DailyAgencyReport["notes"] }): DailyAgencyReport {
   const payments = input.payments.filter((row) => row.agenceEncaissement === input.agency);
   const expenses = input.expenses.filter((row) => row.agence === input.agency && !row.annulee);
   const events = input.storageEvents.filter((row) => row.agency === input.agency);
