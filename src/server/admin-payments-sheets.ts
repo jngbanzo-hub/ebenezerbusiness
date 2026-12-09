@@ -250,6 +250,8 @@ async function readPaymentSheetRanges(config: AdminGoogleSheetsConfig) {
   return payload.valueRanges ?? [];
 }
 
+/** Same existing read-only Sheets identity, no change to token scopes. */
+export function getReportSheetsReadToken(){return getGoogleAccessToken(getAdminGoogleSheetsConfig());}
 async function getGoogleAccessToken(config: AdminGoogleSheetsConfig) {
   const now = Date.now();
   if (tokenCache && tokenCache.expiresAt > now + 60_000) {

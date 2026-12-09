@@ -5,7 +5,8 @@ import { readAdminExpenses } from "@/server/agent-expenses-apps-script";
 import { reportExpenseTransport } from "./admin-daily-expense-trace";
 import { googleReportPost } from "./admin-daily-google-post";
 import { allExpensePages } from "./admin-daily-expense-pages";
-import { readAdminPayments } from "@/server/admin-payments-sheets";
+import { readAdminPayments, getReportSheetsReadToken } from "@/server/admin-payments-sheets";
+import { readReportExpenseGrid } from "./admin-daily-expense-grid";
 import { createServerCashDashboardSource, readCashReportMetadata } from "@/server/cash-dashboard-source";
 import { readStorageReportEvents } from "@/server/stockages-v2";
 import { enumerateReportDates } from "@/features/daily-report/report-period";
@@ -23,7 +24,21 @@ export async function readDailyReport(input: { from: string; to: string; agencie
   const payments = allPayments.filter((row) => row.dateKey >= input.from && row.dateKey <= input.to);
   const periodStorageEvents = storageEvents.filter((row) => String(row.business_date) >= input.from);
   const expenses = adminReport
-    ? await allExpensePages(input.agencies,page=>readAdminExpenses(input.actor,{dateDebut:input.from,dateFin:input.to,page,pageSize:100},reportExpenseTransport("ALL",page,googleReportPost)))
+    ? await (async () => {
+        const start=performance.now(),trace=crypto.randomUUID();
+        const mark=(stage:string)=>console.info(JSON.stringify({component:"admin-daily-expenses",trace,stage,at:Date.now(),ms:Math.round(performance.now()-start)}));
+        mark("sheets.depart");
+        try {
+          const rows=await readReportExpenseGrid(await getReportSheetsReadToken(),input.from,input.to);
+          mark("sheets.received");
+          return rows;
+        } catch(e) {
+          const reason=e instanceof Error && /^EXPENSE_GRID_(HTTP_\d{3}|INCOMPLETE)$/.test(e.message)?e.message:"INVALID_OR_UNAVAILABLE";
+          mark("sheets.failed."+reason);
+          if(reason!=="EXPENSE_GRID_HTTP_403"&&reason!=="EXPENSE_GRID_HTTP_404")throw e;
+          return allExpensePages(input.agencies,page=>readAdminExpenses(input.actor,{dateDebut:input.from,dateFin:input.to,page,pageSize:100},reportExpenseTransport("ALL",page,googleReportPost)));
+        }
+      })()
     : (await Promise.all(input.agencies.map(agency=>readAllExpenses(input.actor,input.from,input.to,agency)))).flat();
   const firstCash = cashDays[0];
   const lastCash = cashDays[cashDays.length - 1];
