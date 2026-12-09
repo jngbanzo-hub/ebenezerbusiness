@@ -18,7 +18,7 @@ export type ResumeEvidence = {
   orchestration: PaymentOrchestrationRow | null;
   otherOrchestrations: Array<{ request_id: string; parcel_id: string | null; state: string }>;
   parcel: { parcel_id: string; tracking_code: string; agency: string; forwarding_id: string | null; canonical_weight_kg: number | string; delivery_status: string; weight_source_reference?: string; created_at?: string } | null;
-  sameCodeParcels: Array<{ parcel_id: string }>;
+  sameCodeParcels: Array<{ parcel_id: string; forwarding_id?: string | null; canonical_weight_kg?: number | string }>;
   account: { status: string; current_parcel_count: number | string; current_weight_kg: number | string } | null;
   canonical: AdminPayment | null;
   sameCodePayments: AdminPayment[];
@@ -32,6 +32,10 @@ export type ResumeEvidence = {
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const confirmedResumeTickets = [
+  {request:"c0122bfa-141d-4c53-8b57-329a3d623932",code:"OT21726",native:"ed9b52e2-6ece-43bf-828b-f5d4ee8e9216",kg:7,amount:70,other:"b4af7abf-4441-422e-aec0-83390fd61053",forwarding:"1dd0ce44-6aa3-471c-a2a2-8d82af5fa981",otherKg:2},
+  {request:"5d35cb98-9318-40fb-ac5d-131d664e9abd",code:"OT06626",native:"7b03ef54-bdf2-44cc-ad5a-ffbf6dbc2dbd",kg:5,amount:50,other:"dce7649c-f905-436e-80f1-747f62b14d12",forwarding:"f5ed7d3a-9a68-4929-a79b-a57f8018d40d",otherKg:4}
+] as const;
 
 function money(value: number | string | null | undefined) {
   if (value === null || value === undefined || value === "") return null;
@@ -45,17 +49,27 @@ function isSold(value: string) {
 
 export function certifyDestinationResume(evidence: ResumeEvidence): boolean {
   const { agency, trackingCode, parcelId, orchestration: row, parcel, account, canonical } = evidence;
+  // Only these audited original requests, never an alias or a code-only exception.
+  const ticket = confirmedResumeTickets.find(t => t.request === row?.request_id && t.native === parcelId);
+  const confirmed = !!ticket && agency === "LSHI" && trackingCode === ticket.code &&
+    row?.parcel_id === null && row.payment_created === true &&
+    parcel?.weight_source_reference === "arrival:322503ab-1619-4e23-a5eb-893858c286e1" &&
+    Number(parcel.canonical_weight_kg) === ticket.kg && canonical?.montantPaye === ticket.amount &&
+    evidence.sameCodeParcels.length === 2 &&
+    evidence.sameCodeParcels.some(p => p.parcel_id === parcelId && p.forwarding_id === null) &&
+    evidence.sameCodeParcels.some(p => p.parcel_id === ticket.other && p.forwarding_id === ticket.forwarding && Number(p.canonical_weight_kg) === ticket.otherKg) &&
+    evidence.relatedForwardings.length === 1 && evidence.relatedForwardings[0].forwarding_id === ticket.forwarding;
   if (!row || !parcel || !account || !canonical || !uuid.test(row.request_id) || !uuid.test(parcelId) ||
       !/^[0-9a-f]{64}$/i.test(row.command_fingerprint) ||
       row.state !== "PENDING" || row.stockage_event_id !== null || row.forwarding_id !== null ||
       (row.parcel_id !== null && row.parcel_id !== parcelId) || row.tracking_code !== trackingCode || row.agency !== agency ||
       parcel.parcel_id !== parcelId || parcel.tracking_code !== trackingCode || parcel.agency !== agency ||
       parcel.forwarding_id !== null || !["AVAILABLE", "PRESENT"].includes(parcel.delivery_status) ||
-      evidence.sameCodeParcels.length !== 1 || evidence.sameCodeParcels[0].parcel_id !== parcelId ||
+      (!confirmed && (evidence.sameCodeParcels.length !== 1 || evidence.sameCodeParcels[0].parcel_id !== parcelId)) ||
       account.status !== "ACTIVE" || Number(account.current_parcel_count) < 1 ||
       Number(account.current_weight_kg) < Number(parcel.canonical_weight_kg) ||
       !Number.isFinite(Number(parcel.canonical_weight_kg)) || Number(parcel.canonical_weight_kg) <= 0 ||
-      evidence.relatedForwardings.length !== 0 || evidence.storageRows.length !== 0 || evidence.storageExitRows.length !== 0) return false;
+      (!confirmed && evidence.relatedForwardings.length !== 0) || evidence.storageRows.length !== 0 || evidence.storageExitRows.length !== 0) return false;
 
   if (evidence.otherOrchestrations.some((other) =>
     other.request_id !== row.request_id &&
@@ -80,7 +94,7 @@ export function certifyDestinationResume(evidence: ResumeEvidence): boolean {
         ).length !== 1 ||
         arrival.metadata.parcels.filter((item) => item.trackingCode === trackingCode).length !== 1 ||
         evidence.cashRows.length !== 0 || evidence.fingerprintCashRows.length !== 0 ||
-        row.cash_event_id !== null || row.payment_created !== false || row.payment_response !== null) return false;
+        row.cash_event_id !== null || (!confirmed && (row.payment_created !== false || row.payment_response !== null))) return false;
   }
 
   if (canonical.paymentRequestId?.toLowerCase() !== row.request_id.toLowerCase() ||

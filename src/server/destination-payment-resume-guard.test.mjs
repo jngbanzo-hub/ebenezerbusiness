@@ -9,6 +9,23 @@ const requestId = "c3e47de2-956c-4147-b60f-363ae5742b40";
 const parcelId = "8ad13a88-2790-482c-ab0e-53a42bccff33";
 const fingerprint = "a".repeat(64);
 
+for (const [id,code,native,kg,amount,sibling,forwarding,otherKg] of [
+  ["c0122bfa-141d-4c53-8b57-329a3d623932","OT21726","ed9b52e2-6ece-43bf-828b-f5d4ee8e9216",7,70,"b4af7abf-4441-422e-aec0-83390fd61053","1dd0ce44-6aa3-471c-a2a2-8d82af5fa981",2],
+  ["5d35cb98-9318-40fb-ac5d-131d664e9abd","OT06626","7b03ef54-bdf2-44cc-ad5a-ffbf6dbc2dbd",5,50,"dce7649c-f905-436e-80f1-747f62b14d12","f5ed7d3a-9a68-4929-a79b-a57f8018d40d",4]
+]) test(code+": seule la preuve certifiée complète autorise la reprise",()=>{
+  const e=fixture("LSHI"), arrival="322503ab-1619-4e23-a5eb-893858c286e1";
+  Object.assign(e,{trackingCode:code,parcelId:native,sameCodeParcels:[{parcel_id:native,forwarding_id:null},{parcel_id:sibling,forwarding_id:forwarding,canonical_weight_kg:otherKg}],
+    relatedForwardings:[{forwarding_id:forwarding}],matchingArrivalEvents:[{request_id:arrival}],
+    arrivalEvent:{request_id:arrival,agency:"LSHI",event_type:"MANUAL_ARRIVAL_RECORDED",occurred_at:"2026-10-01T00:00:00Z",metadata:{parcels:[{trackingCode:code,weightKg:kg}]}}});
+  Object.assign(e.parcel,{parcel_id:native,tracking_code:code,canonical_weight_kg:kg,weight_source_reference:"arrival:"+arrival});
+  Object.assign(e.canonical,{paymentRequestId:id,codeColis:code,montantPaye:amount,montantAttendu:amount,poidsKg:kg});
+  Object.assign(e.orchestration,{request_id:id,parcel_id:null,created_at:"2026-11-01T00:00:00Z",tracking_code:code,paid_amount:amount,expected_amount:amount,payment_created:true,payment_response:{codeColis:code,destinationCode:"LSHI",montantPaye:amount,nouveauSolde:0,statutPaiement:"SOLDE"}});
+  assert.equal(certifyDestinationResume(e),true);
+  for(const mutate of [x=>x.sameCodeParcels.push({parcel_id:"third"}),x=>x.sameCodeParcels[1].forwarding_id=null,x=>x.parcelId=sibling,x=>x.canonical.agent="different",x=>x.sameCodePayments.push(x.canonical),x=>x.arrivalEvent.metadata.parcels[0].weightKg=otherKg,x=>x.orchestration.parcel_id=sibling,x=>x.cashRows.push({}),x=>x.orchestration.request_id=requestId]){
+    const changed=structuredClone(e);mutate(changed);assert.equal(certifyDestinationResume(changed),false);
+  }
+});
+
 function fixture(agency) {
   const payment = {
     paymentRequestId: requestId, codeColis: "OT12926", agenceEncaissement: agency,
