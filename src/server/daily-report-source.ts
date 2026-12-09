@@ -13,15 +13,17 @@ export async function readDailyReport(input: { from: string; to: string; agencie
   const read = <T,>(stage: string, fn: () => Promise<T>, count?: (value: T) => number) => trace ? trace.read(stage, fn, count) : fn();
   const dates = enumerateReportDates(input.from, input.to);
   const cashSource = createServerCashDashboardSource(trace?.transport("cash.http"));
-  const [allPayments, storageEvents, cashDays, metadata] = await Promise.all([
+  const expensesFor = (agency: ReportAgency) => read("expenses."+agency, () => readAllExpenses(input.actor, input.from, input.to, agency, trace), rows => rows.length);
+  const [allPayments, storageEvents, cashDays, metadata, adminExpenses] = await Promise.all([
     read("P1", () => readAdminPayments(undefined, Boolean(trace),trace), rows => rows.length),
     read("storage", () => readStorageReportEvents("2000-01-01", input.to,undefined,trace?.transport("storage.http")), rows => rows.length),
     read("cash", () => Promise.all(dates.map((date, i) => read("cash.day."+i, () => cashSource.readAdmin(date)))), rows => rows.length),
-    read("metadata", () => readCashReportMetadata(input.from, input.to,trace?.transport("meta.http")), value => value.notes.length + value.adjustments.length)
+    read("metadata", () => readCashReportMetadata(input.from, input.to,trace?.transport("meta.http")), value => value.notes.length + value.adjustments.length),
+    trace ? read("expenses", () => readInOrder(input.agencies, expensesFor)) : Promise.resolve(null)
   ]);
   const payments = allPayments.filter((row) => row.dateKey >= input.from && row.dateKey <= input.to);
   const periodStorageEvents = storageEvents.filter((row) => String(row.business_date) >= input.from);
-  const expensesByAgency = await Promise.all(input.agencies.map((agency) => read("expenses."+agency, () => readAllExpenses(input.actor, input.from, input.to, agency, trace), rows => rows.length)));
+  const expensesByAgency = adminExpenses ?? await Promise.all(input.agencies.map(expensesFor));
   const aggregateStart = performance.now();
   const expenses = expensesByAgency.flat();
   const firstCash = cashDays[0];
@@ -65,11 +67,17 @@ async function readAllExpenses(actor: { userId: string; email: string; agency: R
     }, value=>value.depenses.length);
   };
   const first = await pageRead(1);
-  const rest = await Promise.all(Array.from({length:Math.max(0,first.pagination.totalPages-1)}, (_,i)=>pageRead(i+2)));
+  const remaining = Array.from({length:Math.max(0,first.pagination.totalPages-1)}, (_,i)=>i+2);
+  const rest = trace ? await readInOrder(remaining,pageRead) : await Promise.all(remaining.map(pageRead));
   const pages = [first,...rest];
   const rows = pages.flatMap(p=>p.depenses);
-  if (trace) verifyExpensePages(pages, agency);
+  if (trace) await trace.read("expenses."+agency+".verify",async()=>verifyExpensePages(pages, agency));
   return rows;
+}
+export async function readInOrder<T,R>(items: readonly T[], read:(item:T)=>Promise<R>) {
+  const results:R[]=[];
+  for(const item of items) results.push(await read(item));
+  return results;
 }
 export function verifyExpensePages(pages: AdminExpenseListResponse[], agency: ReportAgency) {
   const {total,totalPages}=pages[0].pagination;

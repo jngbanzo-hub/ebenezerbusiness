@@ -8,7 +8,16 @@ function load(path) {
   const out={};new Function("exports","require",js)(out,()=>({}));return out;
 }
 const {AdminDailyTrace,DailySourceFailure}=load("./admin-daily-trace.ts");
-const {verifyExpensePages}=load("./daily-report-source.ts");
+const {verifyExpensePages,readInOrder}=load("./daily-report-source.ts");
+test("un seul appel Dépenses à la fois, toutes les pages dans l’ordre et arrêt sans total partiel",async()=>{
+ let pending=0,max=0;const seen=[];
+ const result=await readInOrder(["COO","FIH","LSHI","KLZ"],agency=>readInOrder([1,2],async page=>{
+   pending++;max=Math.max(max,pending);await Promise.resolve();pending--;seen.push(agency+page);return page;
+ }));
+ assert.equal(max,1);assert.deepEqual(result,[[1,2],[1,2],[1,2],[1,2]]);
+ assert.deepEqual(seen,["COO1","COO2","FIH1","FIH2","LSHI1","LSHI2","KLZ1","KLZ2"]);
+ const started=[];await assert.rejects(readInOrder([1,2,3],async p=>{started.push(p);if(p===2)throw Error("timeout");return p;}),/timeout/);assert.deepEqual(started,[1,2]);
+});
 const {beginReportFlight}=load("../features/daily-report/report-flight.ts");
 const page=(n,total)=>({pagination:{page:n,pageSize:100,total,totalPages:Math.ceil(total/100)},depenses:Array.from({length:Math.min(100,total-100*(n-1))},(_,i)=>({agence:"KLZ",expenseRequestId:String((n-1)*100+i)}))});
 test("zéro attesté, 101 dépenses et refus des lectures tronquées, doubles ou autre agence",()=>{
