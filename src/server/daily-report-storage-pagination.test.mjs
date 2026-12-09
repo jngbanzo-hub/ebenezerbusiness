@@ -9,14 +9,11 @@ const reportReader = source.slice(
 );
 
 test("le Rapport Synthèse pagine tout le registre Stockage au-delà de 1 000 événements", () => {
-  const pager=readFileSync(new URL("./exhaustive-pagination.ts",import.meta.url),"utf8");
-  assert.match(reportReader,/readExhaustivePages/);
-  assert.match(reportReader,/\.range\(offset, end\)/);
-  assert.match(pager,/SUPABASE_PAGE_SIZE = 1000/);
-  assert.match(pager,/from \+= pageSize/);
-  assert.match(pager,/fetchPage\(from, from \+ pageSize - 1\)/);
-  assert.match(pager,/rows\.push\(row\)/);
-  assert.match(pager,/if \(page\.length < pageSize\) break/);
+  assert.match(reportReader, /const pageSize = 1000/);
+  assert.match(reportReader, /for \(let offset = 0; ; offset \+= pageSize\)/);
+  assert.match(reportReader, /\.range\(offset, offset \+ pageSize - 1\)/);
+  assert.match(reportReader, /events\.push\(\.\.\.page\)/);
+  assert.match(reportReader, /if \(page\.length < pageSize\) break/);
 });
 
 test("la pagination garde une clé d'ordre stable et les filtres métier existants", () => {

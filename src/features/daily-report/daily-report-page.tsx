@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Banknote, Boxes, CircleAlert, CreditCard, LoaderCircle, LogOut, ReceiptText } from "lucide-react";
 
@@ -13,7 +13,6 @@ import { authenticatedRead, readJsonOrThrow } from "@/features/auth/authenticate
 import type { DailyAgencyReport, ReportAgency } from "@/features/daily-report/daily-report";
 import { REPORT_PERIODS, type ReportPeriod } from "@/features/daily-report/report-period";
 import { formatWeight } from "@/lib/format-weight";
-import { beginReportFlight } from "./report-flight";
 
 type Payload = { from: string; to: string; agencies: DailyAgencyReport[] };
 const periodLabels: Record<ReportPeriod, string> = { TODAY: "Aujourd’hui", YESTERDAY: "Hier", THIS_WEEK: "Cette semaine", LAST_WEEK: "Semaine passée", THIS_MONTH: "Ce mois", LAST_MONTH: "Mois précédent", CUSTOM: "Personnalisé" };
@@ -21,18 +20,14 @@ const inputClass = "h-11 rounded-md border border-white/15 bg-slate-950 px-3 fon
 
 export function DailyReportPage({ role }: { role: "ADMIN" | "AGENT" }) {
   const router = useRouter();
-  const [result, setData] = useState<(Payload & { key: string }) | null>(null);
+  const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [agency, setAgency] = useState<ReportAgency | "ALL">("ALL");
   const [period, setPeriod] = useState<ReportPeriod>("TODAY");
   const [from, setFrom] = useState(""); const [to, setTo] = useState("");
   const [loading, setLoading] = useState(true);
-  const key = JSON.stringify([role,period,period==="CUSTOM"?from:"",period==="CUSTOM"?to:""]);
-  const flight = useRef<AbortController | null>(null);
-  const data = result?.key === key ? result : null;
 
-  const load = useCallback(async () => {
-    const {signal,current} = beginReportFlight(flight);
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError("");
     if (period === "CUSTOM" && (!from || !to || from > to)) { setLoading(false); return; }
     try {
@@ -40,13 +35,12 @@ export function DailyReportPage({ role }: { role: "ADMIN" | "AGENT" }) {
       query.set("period", period); if (period === "CUSTOM") { query.set("from", from); query.set("to", to); }
       const response = await authenticatedRead(getSupabaseBrowserClient().auth, `/api/${role === "ADMIN" ? "admin" : "agent"}/daily-report${query.size ? `?${query}` : ""}`, { signal });
       const body = await readJsonOrThrow<Payload>(response, "Rapport indisponible.");
-      if (!current()) return;
-      setData({...body,key}); if (role === "AGENT") setAgency(body.agencies[0]?.agency ?? "ALL");
+      setData(body); if (role === "AGENT") setAgency(body.agencies[0]?.agency ?? "ALL");
     } catch (cause) { if (!signal?.aborted) setError(cause instanceof Error ? cause.message : "Rapport indisponible."); }
     finally { if (!signal?.aborted) setLoading(false); }
-  }, [from, period, role, to, key]);
+  }, [from, period, role, to]);
 
-  useEffect(() => { const slot=flight; void load(); return () => slot.current?.abort(); }, [load]);
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
   const visible = useMemo(() => data?.agencies.filter((row) => agency === "ALL" || row.agency === agency) ?? [], [agency, data]);
   const title = data ? reportTitle(data.from, data.to, period) : "Rapport synthèse";
   async function logout() { await signOutAgent(); router.replace("/auth/sign-in"); }
@@ -54,8 +48,7 @@ export function DailyReportPage({ role }: { role: "ADMIN" | "AGENT" }) {
   return <main className="min-h-screen bg-[radial-gradient(circle_at_top_right,rgba(190,242,77,0.08),transparent_34%)] py-8"><Container>
     <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><Link href={role === "ADMIN" ? "/admin" : "/agent"} className="inline-flex items-center gap-2 text-sm font-semibold text-accent transition hover:text-[#D9FF83]"><ArrowLeft className="h-4 w-4"/>Retour au tableau de bord</Link><h1 className="mt-3 text-3xl font-semibold uppercase tracking-tight text-white">{title}</h1><div className="mt-3 h-1 w-20 rounded-full bg-accent"/><p className="mt-3 text-sm text-muted-foreground">Lecture seule · date métier Africa/Porto-Novo</p></div><Button variant="outline" className="border-white/15 hover:border-accent/50 hover:text-accent" onClick={() => void logout()}><LogOut className="mr-2 h-4 w-4"/>Se déconnecter</Button></header>
     <GlassPanel className="mt-6 border-white/10 p-5"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><label className="grid gap-2 text-sm font-semibold text-white">Période<select className={inputClass} value={period} onChange={(event) => setPeriod(event.target.value as ReportPeriod)}>{REPORT_PERIODS.map((value) => <option className="bg-ebe-navy text-white" key={value} value={value}>{periodLabels[value]}</option>)}</select></label>{period === "CUSTOM" ? <><label className="grid gap-2 text-sm font-semibold text-white">Date de début<input className={inputClass} type="date" required value={from} onChange={(event) => setFrom(event.target.value)}/></label><label className="grid gap-2 text-sm font-semibold text-white">Date de fin<input className={inputClass} type="date" required min={from} value={to} onChange={(event) => setTo(event.target.value)}/></label></> : null}{role === "ADMIN" ? <label className="grid gap-2 text-sm font-semibold text-white">Agence<select value={agency} onChange={(event) => setAgency(event.target.value as ReportAgency | "ALL")} className={inputClass}><option className="bg-ebe-navy text-white" value="ALL">Toutes</option>{data?.agencies.map((row) => <option className="bg-ebe-navy text-white" key={row.agency}>{row.agency}</option>)}</select></label> : null}</div><Button variant="growth" className="mt-4" disabled={loading || (period === "CUSTOM" && (!from || !to || from > to))} onClick={() => void load()}>{loading ? "Actualisation…" : "Appliquer les filtres"}</Button>{period === "CUSTOM" && (!from || !to || from > to) ? <p role="alert" className="mt-3 text-sm text-amber-200">Le début et la fin sont obligatoires, avec une date de début antérieure ou égale à la fin.</p> : null}</GlassPanel>
-    {role === "ADMIN" && loading && data && !error && <p role="status">Actualisation en cours. Le dernier rapport reçu pour cette période reste affiché.</p>}
-    {error ? <State error={role === "ADMIN" ? error+" Aucun résultat précédent n’est affiché." : error}/> : loading && !data ? <State/> : <>{visible.map((report) => <AgencySection key={report.agency} report={report} role={role} from={data!.from} to={data!.to} onNoteAdded={() => void load()}/>)}{role === "ADMIN" && agency === "ALL" && data ? <GlobalSummary reports={data.agencies}/> : null}</>}
+    {error ? <State error={error}/> : loading && !data ? <State/> : <>{visible.map((report) => <AgencySection key={report.agency} report={report} role={role} from={data!.from} to={data!.to} onNoteAdded={() => void load()}/>)}{role === "ADMIN" && agency === "ALL" && data ? <GlobalSummary reports={data.agencies}/> : null}</>}
   </Container></main>;
 }
 
