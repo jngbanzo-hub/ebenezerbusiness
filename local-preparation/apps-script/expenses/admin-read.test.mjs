@@ -54,6 +54,15 @@ test("les jalons du rapport sont techniques, isolés, consultables sans seconde 
  assert.equal(invoke(context,{...lookup,role:"AGENT"}).code,"ROLE_INTERDIT");assert.equal(writes.length,0);
 });
 
+test("rapport consolidé : mêmes lignes par agence que les quatre lectures, onglet absent refusé",()=>{
+ const {context}=createRuntime();const data={dateDebut:"2026-07-01",dateFin:"2026-08-31",pageSize:100};
+ const parameter={adminDailyTrace:"bbbbbbbb-bbbb-4000-8000-111111111111"};
+ const report=invoke(context,{parameter,data});
+ for(const agence of Object.keys(rows))assert.deepEqual(report.depenses.filter(r=>r.agence===agence),invoke(context,{data:{...data,agence}}).depenses);
+ const sheet=context.SpreadsheetApp.getActiveSpreadsheet();
+ context.SpreadsheetApp.getActiveSpreadsheet=()=>({getSheetByName:n=>n==="KLZ"?null:sheet.getSheetByName(n)});
+ assert.equal(invoke(context,{parameter,data}).code,"LECTURE_INCOMPLETE");
+});
 test("refuse une requête non signée et un Agent", () => {
   const { context } = createRuntime();
   assert.equal(invoke(context, { apiKey: "wrong-key" }).code, "NON_AUTORISE");
