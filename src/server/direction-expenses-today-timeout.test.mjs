@@ -74,14 +74,14 @@ function directionFixture(readExpenses, { simulateTimeout = false } = {}) {
   return { read: () => testModule.exports.readDirectionSummary(new Date("2026-09-24T07:00:00Z")), observed };
 }
 
-test("Dépenses du jour : marge propre de 6 s, autres sources toujours à 4,5 s", async () => {
+test("Dépenses du jour : 5 s sans échéance du client, autres sources toujours à 4,5 s", async () => {
   assert.equal(DIRECTION_SOURCE_TIMEOUT_MS, 4_500);
   assert.equal(DIRECTION_EXPENSES_TODAY_TIMEOUT_MS, 6_000);
   const fixture = directionFixture(async () => []);
   await fixture.read();
   assert.deepEqual(fixture.observed, [
     { source: "CAISSE", configuredTimeoutMs: 4_500 },
-    { source: "DEPENSES", configuredTimeoutMs: 6_000 },
+    { source: "DEPENSES", configuredTimeoutMs: 5_000 },
     { source: "BENEFICE", configuredTimeoutMs: 4_500 },
     { source: "STOCK", configuredTimeoutMs: 4_500 }
   ]);
@@ -122,5 +122,5 @@ test("dépassement du nouveau délai : INDISPONIBLE sans fabriquer zéro", async
   const result = await fixture.read();
   assert.equal(result.sources.expenses, "UNAVAILABLE");
   for (const agency of agencies) assert.equal(result.agencies[agency].expensesToday.count, null);
-  assert.equal(fixture.observed.find((row) => row.source === "DEPENSES")?.configuredTimeoutMs, 6_000);
+  assert.equal(fixture.observed.find((row) => row.source === "DEPENSES")?.configuredTimeoutMs, 5_000);
 });

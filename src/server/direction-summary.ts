@@ -51,13 +51,17 @@ export type DirectionSummary = Readonly<{
   sources: Readonly<{ cash: Availability; expenses: Availability; bilan: Availability; storageV2: Availability }>;
 }>;
 
-export async function readDirectionSummary(now = new Date()): Promise<DirectionSummary> {
+export async function readDirectionSummary(now = new Date(), deadline?: string | null): Promise<DirectionSummary> {
   const businessDate = businessDatePortoNovo(now);
   let scope = resolveDirectionScope<import("@/features/admin/bilan/bilan-contracts").CohortDefinition>(businessDate, []);
 
+  const remaining = deadline && /^\d{13}$/.test(deadline) ? Number(deadline) - Date.now() : NaN;
+  // Only authenticated Direction clients provide this deadline. Older clients use 5 s.
+  const expensesBudget = Number.isFinite(remaining) && remaining <= 6_000
+    ? Math.max(0, remaining - 550) : 5_000;
   const [cash, expenses, profit, storage] = await Promise.all([
     observeDirectionSource("CAISSE", () => traceDirectionSource("CAISSE", () => readCash(businessDate))),
-    observeDirectionSource("DEPENSES", () => traceDirectionSource("DEPENSES", () => readExpenses(businessDate)), { timeoutMs: DIRECTION_EXPENSES_TODAY_TIMEOUT_MS }),
+    expensesBudget === 0 ? null : observeDirectionSource("DEPENSES", () => traceDirectionSource("DEPENSES", () => readExpenses(businessDate)), { timeoutMs: Math.min(expensesBudget, DIRECTION_EXPENSES_TODAY_TIMEOUT_MS) }),
     observeDirectionSource("BENEFICE", () => traceDirectionSource("BENEFICE", async () => {
       const definitions = await measureDirectionSubread("bilan_origin_months", () => readBilanOriginMonths(), countRows);
       scope = resolveDirectionScope(businessDate, definitions);
