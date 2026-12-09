@@ -13,6 +13,7 @@ import { authenticatedRead, readJsonOrThrow } from "@/features/auth/authenticate
 import type { DailyAgencyReport, ReportAgency } from "@/features/daily-report/daily-report";
 import { REPORT_PERIODS, type ReportPeriod } from "@/features/daily-report/report-period";
 import { formatWeight } from "@/lib/format-weight";
+import { currentAdminRead } from "./current-read";
 
 type Payload = { from: string; to: string; agencies: DailyAgencyReport[] };
 const periodLabels: Record<ReportPeriod, string> = { TODAY: "Aujourd’hui", YESTERDAY: "Hier", THIS_WEEK: "Cette semaine", LAST_WEEK: "Semaine passée", THIS_MONTH: "Ce mois", LAST_MONTH: "Mois précédent", CUSTOM: "Personnalisé" };
@@ -30,7 +31,7 @@ export function DailyReportPage({ role }: { role: "ADMIN" | "AGENT" }) {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const ticket=++latest.current;
-    const current=()=>role!=="ADMIN" || (!signal?.aborted && ticket===latest.current);
+    const current=()=>role!=="ADMIN" || currentAdminRead(latest,ticket,signal);
     if(role==="ADMIN")setData(null);
     setLoading(true); setError("");
     if (period === "CUSTOM" && (!from || !to || from > to)) { setLoading(false); return; }
