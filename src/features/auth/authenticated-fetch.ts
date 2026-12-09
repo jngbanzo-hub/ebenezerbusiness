@@ -34,9 +34,11 @@ export async function authenticatedRead(
   if (!token) throw new AuthenticatedRequestError("Votre session a expiré. Veuillez vous reconnecter.", 401, "SESSION_EXPIRED");
 
   let response: Response;
+  const reportOnly=typeof input==="string" && input.split("?")[0]==="/api/admin/daily-report";
   try {
     response = await send(fetcher, input, init, token);
-  } catch {
+  } catch (cause) {
+    if(reportOnly) throw cause;
     return sendOnceAfterTransientFailure(fetcher, input, init, token);
   }
 
@@ -64,7 +66,7 @@ export async function authenticatedRead(
     return replay;
   }
 
-  if (TRANSIENT_STATUSES.has(response.status)) {
+  if (!reportOnly && TRANSIENT_STATUSES.has(response.status)) {
     return sendOnceAfterTransientFailure(fetcher, input, init, token);
   }
 
