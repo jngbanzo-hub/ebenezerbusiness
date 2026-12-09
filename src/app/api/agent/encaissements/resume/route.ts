@@ -44,7 +44,7 @@ async function readEligible(agency: StorageAgency, trackingCode: string, parcelI
     readAdminPayments(),
     client.from("stockage_parcels").select("parcel_id,tracking_code,agency,forwarding_id,canonical_weight_kg,delivery_status,weight_source_reference,created_at")
       .eq("parcel_id", parcelId).maybeSingle(),
-    client.from("stockage_parcels").select("parcel_id").eq("agency", agency).eq("tracking_code", trackingCode).limit(2),
+    client.from("stockage_parcels").select("parcel_id,forwarding_id,canonical_weight_kg").eq("agency", agency).eq("tracking_code", trackingCode).limit(3),
     client.from("stockage_accounts").select("status,current_parcel_count,current_weight_kg").eq("agency", agency).maybeSingle(),
     client.from("cash_events").select("event_id,source_request_id,agency,amount,direction,metadata")
       .eq("source_type", "PAYMENT_ENGINE").eq("source_request_id", orchestration.request_id).limit(2),
@@ -56,7 +56,7 @@ async function readEligible(agency: StorageAgency, trackingCode: string, parcelI
     client.from("stockage_payment_orchestrations").select("request_id,parcel_id,state")
       .eq("agency", agency).eq("tracking_code", trackingCode).limit(1001),
     client.from("stockage_forwardings").select("forwarding_id")
-      .eq("original_tracking_code", trackingCode).eq("destination_agency", agency).limit(1)
+      .eq("original_tracking_code", trackingCode).eq("destination_agency", agency).limit(2)
   ]);
   if ([parcelResult, sameCodeParcels, accountResult, cashResult, fingerprintCashResult, storageResult,
     storageExitResult, otherOrchestrations, forwardings].some((result) => result.error)) throw new Error("STORAGE_READ_FAILED");

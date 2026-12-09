@@ -395,7 +395,7 @@ export async function resumeHistoricalNativePendingPaidDestination(input: {
     montantPaye: canonical.montantPaye, nouveauSolde: 0,
     nouveauTotalPaye: parcel.montantAttendu, statutPaiement: "SOLDE"
   };
-  const result = await serviceClient().rpc("finalize_legacy_native_pending_resume", {
+  const result = await serviceClient().rpc(orchestration.payment_created ? "finalize_certified_native_confirmed_resume" : "finalize_legacy_native_pending_resume", {
     p_request_id: paymentRequestId,
     p_command_fingerprint: orchestration.command_fingerprint,
     p_expected_parcel_id: parcel.parcelId,
@@ -405,7 +405,8 @@ export async function resumeHistoricalNativePendingPaidDestination(input: {
     p_payment_mode: canonical.modePaiement,
     p_observation: canonical.observation,
     p_payment_response: paymentResponse,
-    p_resumer_id: resumerId
+    p_resumer_id: resumerId,
+    ...(orchestration.payment_created ? {p_canonical_author: canonical.agent} : {})
   });
   if (result.error || result.data?.state !== "COMPLETED") {
     throw new StockagesV2Error("PAYMENT_ORCHESTRATION_INCOMPLETE", 503, undefined, "finalize_legacy_native_pending_resume");
