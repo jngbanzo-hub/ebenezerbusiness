@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {allExpensePages} from "./admin-daily-expense-pages";
-import {contentRedirect,googleReportPost} from "./admin-daily-google-post";
+import {contentRedirect,googleReportPost,readProducedContent} from "./admin-daily-google-post";
 import {currentAdminRead} from "../features/daily-report/current-read";
 import type {AdminExpenseListResponse} from "./agent-expenses-apps-script";
 const sites=["COO","FIH","LSHI","KLZ"];
@@ -24,4 +24,13 @@ test("pas de POST ni de clé vers une redirection ; cible invalide refusée avan
 test("filtre remplacé rapidement : ancienne réponse tardive et requête annulée écartées",async()=>{
  const latest={current:1};const old=Promise.resolve().then(()=>currentAdminRead(latest,1));
  latest.current=2;assert.ok(currentAdminRead(latest,2));assert.equal(await old,false);assert.equal(currentAdminRead(latest,2,AbortSignal.abort()),false);
+});
+test("une perte de réponse ne répète que le GET du même contenu, jamais le POST ni le rapport",async()=>{
+ const url=new URL("https://script.googleusercontent.com/macros/echo?mock=1");
+ for(const kind of ["exception","503"]){
+   const calls:string[]=[];const marks:string[]=[];
+   const res=await readProducedContent(url,undefined,async u=>{calls.push(u.href);if(calls.length===1){if(kind==="exception")throw Error();return new Response(null,{status:503});}return Response.json({ok:true});},s=>marks.push(s));
+   assert.deepEqual(await res.json(),{ok:true});assert.deepEqual(calls,[url.href,url.href]);assert.deepEqual(marks,["content_get","content_get_repeat"]);
+ }
+ let called=false;await assert.rejects(readProducedContent(url,AbortSignal.abort(),async()=>{called=true;return Response.json({});},()=>{}));assert.equal(called,false);
 });
