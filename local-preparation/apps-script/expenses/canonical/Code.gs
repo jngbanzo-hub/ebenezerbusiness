@@ -1418,6 +1418,29 @@ function doPost(e) {
 
     if (action === 'LISTER_DEPENSES_ADMIN') {
       exigerRoleDepenses_(acteur, 'ADMIN');
+      const trace = e.parameter && e.parameter.adminDailyTrace;
+      if (typeof trace === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(trace)) {
+        const key='daily-read:'+trace;
+        if(e.parameter.traceLookup==='1') {
+          const value=CacheService.getScriptCache().get(key);
+          return reponseJsonDepenses_({trace:trace,marks:value?JSON.parse(value):null});
+        }
+        const marks=[];
+        const mark = function(stage) {
+          const at=Date.now(); marks.push([stage,at]);
+          try { console.info(JSON.stringify({component:'admin-daily-expenses', trace:trace, stage:stage, at:at})); } catch (_) {}
+          if(stage==='entered'||stage==='response_ready'||stage==='failed') {
+            try { CacheService.getScriptCache().put(key,JSON.stringify(marks),600); } catch (_) {}
+          }
+        };
+        mark('entered');
+        try {
+          const data = listerDepensesAdmin_(donnees, mark);
+          const output = reponseJsonDepenses_(Object.assign({},data,{adminDailyTrace:trace}));
+          mark('response_ready');
+          return output;
+        } catch (err) { mark('failed'); throw err; }
+      }
       return reponseJsonDepenses_(
         listerDepensesAdmin_(donnees)
       );
@@ -1564,7 +1587,7 @@ function lireDepenseCaisseAdmin_(donnees) {
  * Lecture Admin paginée. Cette fonction ne prend aucun verrou et n'appelle
  * aucune primitive d'écriture Google Sheets.
  */
-function listerDepensesAdmin_(donnees) {
+function listerDepensesAdmin_(donnees, mark) {
   validerProprietesObjet_(
     donnees,
     [
@@ -1634,6 +1657,7 @@ function listerDepensesAdmin_(donnees) {
     if (diagnostic) diagnostic.steps.openSheet =
       (diagnostic.steps.openSheet || 0) + Date.now() - startedAt;
     if (!feuille) {
+      if (mark) throw erreurDepenses_('LECTURE_INCOMPLETE','Feuille indisponible.');
       return;
     }
 
@@ -1655,7 +1679,9 @@ function listerDepensesAdmin_(donnees) {
     if (diagnostic) diagnostic.steps.buildRange =
       (diagnostic.steps.buildRange || 0) + Date.now() - startedAt;
     startedAt = diagnostic ? Date.now() : 0;
+    if (mark) mark('sheet_read_start');
     const lignes = range.getValues();
+    if (mark) mark('sheet_read_end');
     if (diagnostic) {
       diagnostic.steps.getValues =
         (diagnostic.steps.getValues || 0) + Date.now() - startedAt;

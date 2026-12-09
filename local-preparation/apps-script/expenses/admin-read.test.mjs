@@ -37,10 +37,22 @@ function createRuntime() {
   return { context, writes };
 }
 
-function invoke(context, { apiKey = "server-key", role = "ADMIN", data = {} } = {}) {
+function invoke(context, { apiKey = "server-key", role = "ADMIN", data = {},parameter } = {}) {
   const body = { apiKey, action: "LISTER_DEPENSES_ADMIN", acteur: { id: "20000000-0000-4000-8000-000000000001", nom: "Admin", role, actif: true, agence: "COO" }, donnees: data };
-  return JSON.parse(context.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+  return JSON.parse(context.doPost({parameter, postData: { contents: JSON.stringify(body) } }).text);
 }
+test("les jalons du rapport sont techniques, isolés, consultables sans seconde lecture métier",()=>{
+ const {context,writes}=createRuntime(),cache=new Map();
+ context.CacheService={getScriptCache:()=>({put:(k,v)=>cache.set(k,v),get:k=>cache.get(k)})};
+ const trace="aaaaaaaa-bbbb-4000-8000-111111111111",opts={data:{agence:"FIH"},parameter:{adminDailyTrace:trace}};
+ const ordinary=invoke(context,{data:opts.data});assert.equal(cache.size,0);
+ const result=invoke(context,opts);assert.equal(result.adminDailyTrace,trace);delete result.adminDailyTrace;assert.deepEqual(result,ordinary);
+ context.SpreadsheetApp=null;
+ const lookup={parameter:{adminDailyTrace:trace,traceLookup:"1"}};
+ const diag=invoke(context,lookup);assert.deepEqual(diag.marks.map(m=>m[0]),["entered","sheet_read_start","sheet_read_end","response_ready"]);
+ assert.ok(diag.marks.every(m=>m.length===2&&Number.isFinite(m[1])));
+ assert.equal(invoke(context,{...lookup,role:"AGENT"}).code,"ROLE_INTERDIT");assert.equal(writes.length,0);
+});
 
 test("refuse une requête non signée et un Agent", () => {
   const { context } = createRuntime();

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Banknote, Boxes, CircleAlert, CreditCard, LoaderCircle, LogOut, ReceiptText } from "lucide-react";
 
@@ -26,8 +26,12 @@ export function DailyReportPage({ role }: { role: "ADMIN" | "AGENT" }) {
   const [period, setPeriod] = useState<ReportPeriod>("TODAY");
   const [from, setFrom] = useState(""); const [to, setTo] = useState("");
   const [loading, setLoading] = useState(true);
+  const latest=useRef(0);
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    const ticket=++latest.current;
+    const current=()=>role!=="ADMIN" || (!signal?.aborted && ticket===latest.current);
+    if(role==="ADMIN")setData(null);
     setLoading(true); setError("");
     if (period === "CUSTOM" && (!from || !to || from > to)) { setLoading(false); return; }
     try {
@@ -35,9 +39,9 @@ export function DailyReportPage({ role }: { role: "ADMIN" | "AGENT" }) {
       query.set("period", period); if (period === "CUSTOM") { query.set("from", from); query.set("to", to); }
       const response = await authenticatedRead(getSupabaseBrowserClient().auth, `/api/${role === "ADMIN" ? "admin" : "agent"}/daily-report${query.size ? `?${query}` : ""}`, { signal });
       const body = await readJsonOrThrow<Payload>(response, "Rapport indisponible.");
-      setData(body); if (role === "AGENT") setAgency(body.agencies[0]?.agency ?? "ALL");
-    } catch (cause) { if (!signal?.aborted) setError(cause instanceof Error ? cause.message : "Rapport indisponible."); }
-    finally { if (!signal?.aborted) setLoading(false); }
+      if(current())setData(body); if (role === "AGENT") setAgency(body.agencies[0]?.agency ?? "ALL");
+    } catch (cause) { if (current()&&!signal?.aborted) setError(cause instanceof Error ? cause.message : "Rapport indisponible."); }
+    finally { if (current()&&!signal?.aborted) setLoading(false); }
   }, [from, period, role, to]);
 
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
