@@ -36,7 +36,8 @@ export async function authenticatedRead(
   let response: Response;
   try {
     response = await send(fetcher, input, init, token);
-  } catch {
+  } catch (cause) {
+    if (init.signal?.aborted) throw cause;
     return sendOnceAfterTransientFailure(fetcher, input, init, token);
   }
 
@@ -64,7 +65,8 @@ export async function authenticatedRead(
     return replay;
   }
 
-  if (TRANSIENT_STATUSES.has(response.status)) {
+  const identifiedReportFailure = typeof input === "string" && input.split("?")[0] === "/api/admin/daily-report" && response.headers.get("X-Report-Source-Failure") === "1";
+  if (TRANSIENT_STATUSES.has(response.status) && !identifiedReportFailure) {
     return sendOnceAfterTransientFailure(fetcher, input, init, token);
   }
 

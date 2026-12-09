@@ -14,6 +14,14 @@ function auth(current?: string, refreshed?: string, refreshError: unknown = refr
   };
 }
 
+test("Rapport Admin : un 503 de source identifiée ne répète pas la lecture", async()=>{
+  for(const [url, expected] of [["/api/admin/daily-report?period=TODAY",1],["/other",2]] as const){
+    let calls=0;
+    const response=await authenticatedRead(auth("valid").value,url,{},async()=>{calls++;return new Response(null,{status:503,headers:{"X-Report-Source-Failure":"1"}})});
+    assert.equal(response.status,503);assert.equal(calls,expected);
+  }
+});
+
 test("token valide: succès direct sans refresh", async () => {
   const session = auth("valid");
   let calls = 0;

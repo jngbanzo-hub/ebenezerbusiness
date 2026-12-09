@@ -172,23 +172,23 @@ export class CashDashboardSource {
   }
 }
 
-export function createServerCashDashboardSource() {
+export function createServerCashDashboardSource(transport?: typeof fetch) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new CashDashboardSourceError("CASH_SOURCE_NOT_CONFIGURED");
   return new CashDashboardSource(createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
-    global: { fetch: noStoreFetch }
+    global: { fetch: transport ?? noStoreFetch }
   }));
 }
 
-export async function readCashReportMetadata(from: string, to: string) {
+export async function readCashReportMetadata(from: string, to: string, transport?: typeof fetch) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new CashDashboardSourceError("CASH_SOURCE_NOT_CONFIGURED");
   const client = createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
-    global: { fetch: noStoreFetch }
+    global: { fetch: transport ?? noStoreFetch }
   });
   const [events, audit] = await Promise.all([
     readAllCashLedgerPages(async (start, end) => { const result = await client.schema("public").from("cash_events").select("event_id,agency,direction,amount,reason,actor_name_snapshot,occurred_at,business_date").eq("event_type", "ADMIN_ADJUSTMENT_RECORDED").gte("business_date", from).lte("business_date", to).order("event_id").range(start, end); if (result.error) throw new CashDashboardSourceError("CASH_READ_FAILED"); return result.data ?? []; }, (row) => row.event_id),

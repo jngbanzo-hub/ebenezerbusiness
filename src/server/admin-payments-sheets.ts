@@ -102,11 +102,12 @@ export async function readCanonicalPaymentsByRequestIds(requestIds: readonly str
   return result;
 }
 
-export async function readAdminPayments(trace?: OperationPerformanceTrace, requireCompleteSites = false): Promise<AdminPayment[]> {
+export async function readAdminPayments(trace?: OperationPerformanceTrace, requireCompleteSites = false, report?: import("./admin-daily-trace").AdminDailyTrace): Promise<AdminPayment[]> {
   const config = getAdminGoogleSheetsConfig();
   const valueRanges = trace
     ? await trace.measure("google_sheets", () => readPaymentSheetRanges(config))
-    : await readPaymentSheetRanges(config);
+    : await readPaymentSheetRanges(config, report);
+  const parseStart = performance.now();
   const payments: AdminPayment[] = [];
 
   if (requireCompleteSites && !completePaymentSites(valueRanges)) throw new Error("BILAN_PAYMENT_SITES_INCOMPLETE");
@@ -125,6 +126,7 @@ export async function readAdminPayments(trace?: OperationPerformanceTrace, requi
     });
   }
 
+  report?.event("P1.parse",{ms:Math.round(performance.now()-parseStart),ranges:valueRanges.length,rows:valueRanges.reduce((n,r)=>n+(r.values?.length??0),0)});
   return payments;
 }
 
@@ -219,8 +221,9 @@ function getAdminGoogleSheetsConfig(): AdminGoogleSheetsConfig {
   };
 }
 
-async function readPaymentSheetRanges(config: AdminGoogleSheetsConfig) {
-  const accessToken = await getGoogleAccessToken(config);
+async function readPaymentSheetRanges(config: AdminGoogleSheetsConfig, report?: import("./admin-daily-trace").AdminDailyTrace) {
+  const accessToken = report ? await report.read("P1.auth",()=>getGoogleAccessToken(config)) : await getGoogleAccessToken(config);
+  const started=performance.now();
   const spreadsheetId = encodeURIComponent(config.spreadsheetId);
   const searchParams = new URLSearchParams({
     majorDimension: "ROWS",
@@ -242,6 +245,7 @@ async function readPaymentSheetRanges(config: AdminGoogleSheetsConfig) {
     }
   );
   const payload = (await response.json()) as GoogleSheetsBatchResponse;
+  report?.event("P1.batch",{ms:Math.round(performance.now()-started),status:response.status});
 
   if (!response.ok) {
     throw new Error(payload.error?.message ?? "Lecture Google Sheets Admin impossible.");

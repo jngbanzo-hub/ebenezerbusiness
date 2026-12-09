@@ -7,7 +7,11 @@ test("les rapports sont GET uniquement et protégés selon le rôle", () => {
   const agent = readFileSync(new URL("./agent/daily-report/route.ts", import.meta.url), "utf8");
   assert.match(admin, /authorizeAdminRequest/); assert.match(agent, /authorizeAgentRequest/);
   assert.match(admin, /allReportAgencies/); assert.match(agent, /agencies: \[auth\.identity\.site\]/);
-  assert.match(admin, /parseAdminReportPeriod/); assert.doesNotMatch(agent, /parseAdminReportPeriod|searchParams/);
+  assert.match(admin, /parseAdminReportPeriod/);
+  const parser = readFileSync(new URL("../../server/daily-report-request.ts",import.meta.url),"utf8");
+  assert.match(parser,/new Set\(\["period", "from", "to"\]\)/);
+  assert.match(parser,/!allowed\.has\(key\)/);
+  assert.doesNotMatch(agent,/searchParams|allReportAgencies|AdminDailyTrace/);
   for (const source of [admin, agent]) { assert.match(source, /export async function GET/); assert.doesNotMatch(source, /export async function (POST|PUT|PATCH|DELETE)/); assert.match(source, /private, no-store/); }
 });
 
