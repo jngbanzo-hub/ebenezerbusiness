@@ -24,10 +24,10 @@ export async function readNativeCooCertificate(agency:"FIH"|"LSHI"|"KLZ",code:st
     db.from("stockage_events").select("event_id,event_type,tracking_code,agency,actor_id,actor_role,occurred_at,source_request_id,metadata,parcel_count_delta,weight_kg_delta")
       .eq("agency",agency).eq("tracking_code",code).eq("source_request_id",ref).eq("event_type","CONFIRMED_DELIVERY_RECORDED").limit(2),
     db.from("stockage_events").select("event_id,occurred_at,metadata").eq("agency",agency).eq("request_id",ref.slice(8)).eq("event_type","MANUAL_ARRIVAL_RECORDED").maybeSingle(),
-    db.from("qr_labels").select("qr_id,display_number,status,assigned_at").eq("agency",agency).eq("tracking_code",code).limit(2)]);
+    db.rpc("read_native_coo_qr_proof",{p_agency:agency,p_code:code})]);
   if(delivery.error||arrival.error||labels.error)throw new Error("NATIVE_SOURCE_UNAVAILABLE");
   const e=delivery.data?.[0],a=arrival.data,q=labels.data?.[0];
-  if(delivery.data?.length!==1||!e||!a||labels.data?.length!==1||!q||q.status!=="ASSIGNED" ||
+  if(delivery.data?.length!==1||!e||!a||labels.data?.length!==1||!q||!Number.isSafeInteger(Number(q.display_number))||Number(q.display_number)<=0 ||
       !q.assigned_at||!(Date.parse(q.assigned_at)<=Date.parse(a.occurred_at)&&Date.parse(a.occurred_at)<=Date.parse(e.occurred_at))||
       e.metadata?.physicalDeliveryConfirmed!==true||e.parcel_count_delta!==-1||Number(e.weight_kg_delta)!==-kg ||
       !Array.isArray(a.metadata?.parcels))return conflict;
@@ -36,15 +36,13 @@ export async function readNativeCooCertificate(agency:"FIH"|"LSHI"|"KLZ",code:st
   const identity={parcelId:p.parcel_id,forwardingId:null,trackingCode:code,agency,deliveredEventId:p.delivered_event_id};
   if(!confirmedDeliveryEvidence({...identity,deliveryStatus:p.delivery_status,deliveredBy:p.delivered_by},
     {eventId:e.event_id,eventType:e.event_type,trackingCode:e.tracking_code,agency:e.agency,actorId:e.actor_id,actorRole:e.actor_role,actorName:null,occurredAt:e.occurred_at}))return conflict;
-  const [corr,history,cycles]=await Promise.all([
+  const [corr,cycles]=await Promise.all([
     db.from("stockage_events").select("event_id").in("target_event_id",[a.event_id,e.event_id]).limit(1),
-    db.from("qr_audit_events").select("action,new_agency,new_tracking_code").eq("qr_id",q.qr_id).not("new_tracking_code","is",null).limit(2),
     db.from("stockage_events").select("event_id").eq("agency",agency).eq("event_type","MANUAL_ARRIVAL_RECORDED")
       .contains("metadata",{parcels:[{trackingCode:code}]}).limit(2)]);
-  if(corr.error||history.error||cycles.error)throw new Error("NATIVE_HISTORY_UNAVAILABLE");
+  if(corr.error||cycles.error)throw new Error("NATIVE_HISTORY_UNAVAILABLE");
   if(cycles.data?.length!==1||cycles.data[0].event_id!==a.event_id)return conflict;
-  if(corr.data?.length||history.data?.length!==1||history.data[0].action!=="INITIAL_ASSIGNMENT"||
-     history.data[0].new_agency!==agency||history.data[0].new_tracking_code!==code)return conflict;
+  if(corr.data?.length)return conflict;
   const payments=await readAdminPayments(undefined,true);
   const snap=e.metadata.paymentSnapshot;
   if(!confirmedCooPaymentSnapshot(snap,payments,identity,e.occurred_at))return conflict;
