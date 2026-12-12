@@ -11,6 +11,14 @@ export async function GET(request: Request) {
     return response({ success: false, code: "ACCESS_DENIED" }, 401);
   }
   try {
+    const params = new URL(request.url).searchParams;
+    if (params.get("view") === "native-coo-handover") {
+      const agency = params.get("agency"), code = params.get("code");
+      if (!(agency === "FIH" || agency === "LSHI" || agency === "KLZ") ||
+          !code || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(code)) return response({success:false,code:"INVALID_IDENTITY"},400);
+      const {readNativeCooCertificate} = await import("@/server/native-coo-manifest-certificate");
+      return response({success:true, certificate:await readNativeCooCertificate(agency,code)},200);
+    }
     const [forwardingPaymentIdentities, traces] = await Promise.all([
       readForwardingPaymentIdentities(), readForwardingManifestProjectionTraces()
     ]);
