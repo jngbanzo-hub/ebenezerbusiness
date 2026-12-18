@@ -75,6 +75,27 @@ type ForwardingPaymentOrchestrationIdentity = Readonly<{
 
 const READ_PAGE_SIZE = 500;
 
+// A missing forwarding link is not proof of a native payment.
+export async function readNativeProjectionProofs() {
+  // Native proof is required regardless of the P1 date; no date-based fallback.
+  const db=client();
+  const native = [];
+  let total: number|undefined;
+  for(let offset=0;;offset+=READ_PAGE_SIZE){
+    const {data,error,count}=await db.from("stockage_payment_orchestrations")
+      .select("request_id,tracking_code,agency,paid_amount",{count:"exact"})
+      .is("forwarding_id",null).eq("state","COMPLETED").eq("payment_created",true)
+      .order("request_id").range(offset,offset+READ_PAGE_SIZE-1);
+    if(error||!data||count==null||(total!==undefined && total!==count))
+      throw new Error("NATIVE_INDEX_INCOMPLETE");
+    total=count;
+    native.push(...data);
+    if(native.length===total)break;
+    if(data.length!==READ_PAGE_SIZE)throw new Error("NATIVE_INDEX_INCOMPLETE");
+  }
+  return {version:2,native};
+}
+
 /** All forwarding request IDs, including uncertified/cancelled cycles, are needed to protect native homonyms. */
 export async function readForwardingPaymentIdentities() {
   const db = client();
