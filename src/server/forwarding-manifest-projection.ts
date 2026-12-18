@@ -121,6 +121,33 @@ export async function readForwardingPaymentIdentities() {
       trackingCode: forwarding.original_tracking_code
     });
   });
+  // A paid registry row must never silently fall through to the native index.
+  const index = new Map(identities.map(x => [x.paymentRequestId, x]));
+  if (index.size !== identities.length) throw new Error("FORWARDING_PAYMENT_IDENTITY_DUPLICATE");
+  const checked = new Set<string>();
+  let total: number | undefined;
+  for (let offset = 0; ; offset += READ_PAGE_SIZE) {
+    const {data,error,count} = await db.from("stockage_forwarding_manifest_registry")
+      .select("payment_request_id,forwarding_id,origin_agency,destination_agency,tracking_code",{count:"exact"})
+      .not("payment_request_id","is",null).order("registry_id").range(offset,offset+READ_PAGE_SIZE-1);
+    if (error || !data || count == null || (total !== undefined && count !== total))
+      throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+    total = count;
+    for (const row of data) {
+      const x = index.get(row.payment_request_id);
+      if (checked.has(row.payment_request_id) || !x || x.forwardingId !== row.forwarding_id || x.originAgency !== row.origin_agency ||
+          x.destinationAgency !== row.destination_agency || x.trackingCode !== row.tracking_code)
+        throw new Error("FORWARDING_PAYMENT_IDENTITY_CONTRADICTORY");
+      checked.add(row.payment_request_id);
+    }
+    if (offset + data.length === count) break;
+    if (data.length !== READ_PAGE_SIZE) throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
+  }
+  // Independent HEAD after both paginated reads; a concurrent addition invalidates this snapshot.
+  const last = await db.from("stockage_payment_orchestrations")
+    .select("request_id", { head: true, count: "exact" }).not("forwarding_id", "is", null);
+  if (last.error || last.count !== index.size || checked.size !== total)
+    throw new Error("FORWARDING_PAYMENT_IDENTITY_INDEX_INCOMPLETE");
   return Object.freeze(identities);
 }
 
@@ -304,5 +331,8 @@ function client() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("FORWARDING_MANIFEST_PROJECTION_NOT_CONFIGURED");
-  return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } }).schema("public");
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) }
+  }).schema("public");
 }
