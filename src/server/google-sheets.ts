@@ -75,18 +75,18 @@ export async function findPublicTrackingRecordByCode(
   const normalizedTrackingCode = normalizeTrackingCode(trackingCode);
   const sheetNames = trackingSite ? [trackingSite] : getTrackingSheetNames(config);
 
-  let match: PublicTrackingRecord | null = null;
+  const matches: PublicTrackingRecord[] = [];
+  // Never declare a unique match (or an absence) from a subset of the sites.
+  if (!trackingSite && DEFAULT_TRACKING_SHEETS.some(site => !sheetNames.includes(site))) {
+    throw new Error("TRACKING_SITES_INCOMPLETE");
+  }
   for (const sheetName of Array.from(new Set(sheetNames))) {
     const rows = await readSheetValues(config, `${sheetName}!A:H`);
-    const record = findRecordInRows(rows, normalizedTrackingCode, sheetName);
-
-    if (record) {
-      if (match) throw new AmbiguousTrackingRecordError();
-      match = record;
-    }
+    collectTrackingMatches(rows, normalizedTrackingCode, sheetName, matches);
   }
 
-  return match;
+  if (matches.length > 1) throw new AmbiguousTrackingRecordError();
+  return matches[0] ?? null;
 }
 
 function getGoogleSheetsConfig(): GoogleSheetsConfig {
@@ -203,26 +203,34 @@ function createServiceAccountAssertion(config: GoogleSheetsConfig) {
   return `${unsignedToken}.${toBase64Url(signer.sign(config.privateKey))}`;
 }
 
-function findRecordInRows(
+const TRACKING_HEADERS = [
+  "tracking_id", "nomclient", "site", "poids", "montant", "statut", "destination", "datelivraisonprevue"
+];
+
+function collectTrackingMatches(
   rows: string[][],
   normalizedTrackingCode: string,
-  sheetName: string
+  sheetName: string,
+  matches: PublicTrackingRecord[]
 ) {
-  let match: PublicTrackingRecord | null = null;
-  for (const row of rows) {
-    const trackingId = getCell(row, 0);
-
-    if (isHeaderRow(trackingId)) {
-      continue;
+  // A2 is a spilling formula. Sheets can return HTTP 200 with just a header and #REF!.
+  if (!Array.isArray(rows) || rows.length < 2 || !Array.isArray(rows[0]) ||
+      TRACKING_HEADERS.some((name, i) => normalizeHeader(getCell(rows[0], i)) !== name)) {
+    throw new Error("TRACKING_PROJECTION_UNAVAILABLE");
+  }
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!Array.isArray(row) || !getCell(row, 0) || getCell(row, 0).startsWith("#") ||
+        getCell(row, 2).toUpperCase() !== sheetName || !getCell(row, 6)) {
+      throw new Error("TRACKING_PROJECTION_INCOMPLETE");
     }
-
-    if (normalizeTrackingCode(trackingId) === normalizedTrackingCode) {
-      if (match) throw new AmbiguousTrackingRecordError();
-      match = parsePublicTrackingRow(row, sheetName);
+    if (normalizeTrackingCode(getCell(row, 0)) === normalizedTrackingCode) {
+      if (row.some(cell => /^#(?:REF!|N\/A|VALUE!|ERROR!|DIV\/0!|NAME\?|NUM!|NULL!)$/i.test(String(cell).trim()))) {
+        throw new Error("TRACKING_RECORD_UNAVAILABLE");
+      }
+      matches.push(parsePublicTrackingRow(row, sheetName));
     }
   }
-
-  return match;
 }
 
 function parsePublicTrackingRow(row: string[], sheetName: string): PublicTrackingRecord {
@@ -280,10 +288,6 @@ function parseServiceAccountJson(value: string): ServiceAccountCredentials {
   }
 
   return credentials;
-}
-
-function isHeaderRow(value: string) {
-  return normalizeHeader(value) === "tracking_id";
 }
 
 function normalizeHeader(value: string) {

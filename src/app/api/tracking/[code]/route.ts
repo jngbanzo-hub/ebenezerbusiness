@@ -21,7 +21,7 @@ export const runtime = "nodejs";
 const NOT_FOUND_MESSAGE =
   "Aucun colis trouvé avec ce code. Vérifiez le code ou contactez notre service client.";
 const UNAVAILABLE_MESSAGE =
-  "Le service de suivi est temporairement indisponible. Veuillez réessayer ou contacter notre service client.";
+  "Les informations de suivi ne peuvent pas être consultées actuellement. Veuillez réessayer ultérieurement.";
 const INVALID_SITE_MESSAGE = "Site de suivi invalide.";
 
 export async function GET(request: Request, { params }: { params: { code: string } }) {
@@ -96,7 +96,7 @@ export async function GET(request: Request, { params }: { params: { code: string
       });
     }
 
-    console.error("[tracking] Google Sheets lookup failed", error);
+    console.error("[tracking] Projection indisponible", trackingSite ?? "ALL");
 
     return NextResponse.json({ found: false, message: UNAVAILABLE_MESSAGE }, { status: 503 });
   }
