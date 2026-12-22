@@ -47,6 +47,7 @@ type TrackingApiResponse =
 
 type TrackingFeedback = {
   tone: "error" | "info";
+  title?: string;
   message: string;
 } | null;
 
@@ -80,25 +81,20 @@ export function ParcelTracking() {
         }
       });
       const payload = (await response.json()) as TrackingApiResponse;
+      if (response.status >= 500 || (!response.ok && payload.found)) {
+        throw new Error("TRACKING_UNAVAILABLE");
+      }
       trackTrackingSearch(trackingSearchOutcome(response.status, payload.found));
 
       if (!payload.found) {
         setResult(null);
         setTrackingFeedback({
           tone: "error",
+          title: response.status === 404 ? "Tracking ID introuvable" :
+            response.status === 409 ? "Plusieurs colis correspondent" : "Recherche impossible",
           message:
             payload.message ??
             "Aucun colis trouvé avec ce code. Vérifiez le code ou contactez notre service client."
-        });
-        return;
-      }
-
-      if (!response.ok) {
-        setResult(null);
-        setTrackingFeedback({
-          tone: "error",
-          message:
-            "Le service de suivi est temporairement indisponible. Veuillez réessayer ou contacter notre service client."
         });
         return;
       }
@@ -125,15 +121,15 @@ export function ParcelTracking() {
     }
 
     setResult(null);
-    const messages: Record<Exclude<PublicQrApiResponse["state"], "ASSIGNED">, TrackingFeedback> = {
+    const messages: Record<Exclude<PublicQrApiResponse["state"], "ASSIGNED">, NonNullable<TrackingFeedback>> = {
       UNASSIGNED: { tone: "info", message: "QR Eben Ezer Business valide — association au colis en attente." },
       REVOKED: { tone: "error", message: "Ce QR Eben Ezer Business n’est pas utilisable." },
       UNKNOWN: { tone: "error", message: "Ce QR ne correspond pas à un QR Eben Ezer Business utilisable." },
       INVALID: { tone: "error", message: "QR Eben Ezer Business non reconnu." },
-      TRACKING_NOT_FOUND: { tone: "error", message: "Aucun colis trouvé avec ce QR. Contactez notre service client." },
-      UNAVAILABLE: { tone: "error", message: "Le service de suivi est temporairement indisponible. Veuillez réessayer." }
+      TRACKING_NOT_FOUND: { tone: "error", title: "QR reconnu — suivi introuvable", message: "Aucun colis trouvé avec ce QR. Contactez notre service client." },
+      UNAVAILABLE: { tone: "error", title: "Suivi temporairement indisponible", message: "Impossible de consulter les informations de cette agence actuellement. Veuillez réessayer." }
     };
-    setTrackingFeedback(messages[resolution.state]);
+    setTrackingFeedback({ title: "Résolution du QR", ...messages[resolution.state] });
   }
 
   return (
@@ -256,7 +252,7 @@ export function ParcelTracking() {
         {result ? (
           <TrackingResultCard result={result} />
         ) : trackingFeedback?.tone === "error" ? (
-          <TrackingNotFoundState message={trackingFeedback.message} />
+          <TrackingErrorState message={trackingFeedback.message} title={trackingFeedback.title} />
         ) : (
           <TrackingEmptyState />
         )}
@@ -283,7 +279,7 @@ function TrackingEmptyState() {
   );
 }
 
-function TrackingNotFoundState({ message }: { message: string }) {
+function TrackingErrorState({ message, title = "Suivi temporairement indisponible" }: { message: string; title?: string }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -296,7 +292,7 @@ function TrackingNotFoundState({ message }: { message: string }) {
           <AlertCircle className="h-6 w-6" />
         </div>
         <div>
-          <p className="text-sm font-semibold text-white">Tracking ID introuvable</p>
+          <p className="text-sm font-semibold text-white">{title}</p>
           <p className="mt-1 text-sm leading-6 text-amber-100/80">{message}</p>
         </div>
       </div>

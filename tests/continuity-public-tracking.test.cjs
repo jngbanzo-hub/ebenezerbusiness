@@ -6,7 +6,9 @@ test("Suivi public : années conservées, trois homonymes, lecture après la 103
  const context={exports:{},require,Buffer,process:{env},URLSearchParams,fetch:async url=>{
   if(url==="https://oauth2.googleapis.com/token")return {ok:true,json:async()=>({access_token:"fixture",expires_in:3600})};
   const agency=decodeURIComponent(new URL(url).pathname).match(/\/(FIH|LSHI|KLZ)!A:H$/)[1];
-  return {ok:!unavailable,json:async()=>unavailable?{error:{message:"fixture unavailable"}}:{values:[...Array.from({length:1100},()=>[]),...(duplicate?[...dates,dates[0]]:dates).map(d=>["FX"+d.replaceAll("-",""),"", "", agency+" témoin","10","Arrivé","",d])]}};
+  const headers=["Tracking ID","NomClient","Site","Poids","Montant","Statut","Destination","DateLivraisonPrevue"];
+  const filler=Array.from({length:1100},(_,i)=>["OLD"+i,"",agency,"1","10","Arrivé",agency]);
+  return {ok:!unavailable,json:async()=>unavailable?{error:{message:"fixture unavailable"}}:{values:[headers,...filler,...(duplicate?[...dates,dates[0]]:dates).map(d=>["FX"+d.replaceAll("-",""),"", agency, agency+" témoin","10","Arrivé",agency,d])]}};
  }};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/server/google-sheets.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
  const find=context.exports.findPublicTrackingRecordByCode;
