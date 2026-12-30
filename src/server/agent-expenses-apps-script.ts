@@ -359,12 +359,24 @@ export async function forwardAgentExpenseRequest(
     }
 
     const result: unknown = await response.json();
+    if (request.action === "ENREGISTRER_DEPENSE" &&
+        (!isRecord(result) || result.success !== true ||
+          result.expenseRequestId !== request.donnees.expenseRequestId ||
+          (result.code !== "DEPENSE_ENREGISTREE" && result.code !== "DEPENSE_DEJA_ENREGISTREE"))) {
+      throw new AgentExpenseRequestError("Réponse Dépenses non concordante. Vérification nécessaire.", 409);
+    }
     try {
       return trace
         ? await trace.measure("caisse", () => attachConfirmedExpenseDebit(identity, request, result))
         : await attachConfirmedExpenseDebit(identity, request, result);
     } catch (error) {
       if (error instanceof CashExpenseDebitError) {
+        if (isRecord(result) && result.code === "DEPENSE_DEJA_ENREGISTREE") {
+          throw new AgentExpenseRequestError(
+            "Dépense déjà enregistrée. Débit Caisse non confirmé : ne recréez pas la dépense, contactez l’Admin.",
+            error.status
+          );
+        }
         throw new AgentExpenseRequestError(
           error.code === "IDEMPOTENCY_CONFLICT"
             ? "Identifiant de dépense déjà utilisé avec un contenu différent."

@@ -33,13 +33,14 @@ function audit() {
   return row;
 }
 
-function runtime({ expenses = [expense()], audits = [audit()] } = {}) {
-  let writes = 0;
+function runtime({ expenses = [expense()], audits = [audit()], missing } = {}) {
+  let writes = 0, held = false;
   const sheets = { COO: [], FIH: [], LSHI: [], KLZ: expenses, "AUDIT DEPENSES": audits };
   const getSheetByName = (name) => {
-    if (!(name in sheets)) return null;
+    if (name === missing || !(name in sheets)) return null;
     const rows = sheets[name];
     return {
+      getName: () => name,
       getLastRow: () => rows.length + 1,
       getRange: (firstRow, firstCol, height, width) => ({
         getValues: () => rows.slice(firstRow - 2, firstRow - 2 + height)
@@ -47,6 +48,7 @@ function runtime({ expenses = [expense()], audits = [audit()] } = {}) {
         createTextFinder: (needle) => ({
           matchCase() { return this; }, matchEntireCell() { return this; },
           useRegularExpression() { return this; },
+          findNext() { return this.findAll()[0] ?? null; },
           findAll: () => rows.flatMap((row, index) =>
             String(row[firstCol - 1]).toLowerCase() === needle.toLowerCase()
               ? [{ getRow: () => index + 2 }] : [])
@@ -56,6 +58,10 @@ function runtime({ expenses = [expense()], audits = [audit()] } = {}) {
     };
   };
   const context = vm.createContext({
+    LockService: {getScriptLock: () => ({
+      waitLock() { assert.equal(held, false); held = true; },
+      releaseLock() { held = false; }
+    })},
     Date, Error, JSON, Math, Number, Object, RegExp, String,
     SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => "server-key" }) },
@@ -64,6 +70,14 @@ function runtime({ expenses = [expense()], audits = [audit()] } = {}) {
   });
   vm.runInContext(code, context);
   return {
+    retry: (overrides = {}, actor = actorId) => {
+      try {
+        return context.enregistrerDepenseSecurisee_(
+          {id:actor,nom:"Maman Deborah",role:"AGENT",agence:"KLZ"},
+          {expenseRequestId:id,categorie:"Connexion",description:"OK",montant:1,
+            devise:"USD",modePaiement:"ESPÈCES",reference:"",observation:"",...overrides});
+      } finally { assert.equal(held,false); }
+    },
     invoke: (role = "ADMIN") => JSON.parse(context.doPost({ postData: { contents: JSON.stringify({
       apiKey: "server-key", action: "LIRE_DEPENSE_CAISSE_ADMIN",
       acteur: { id: actorId, nom: "Admin", role, actif: true, agence: "COO" },
@@ -84,6 +98,30 @@ test("lecture ciblée Admin : source et audit exacts, zéro écriture", () => {
   assert.equal(result.depense.creationAuditCount, 1);
   assert.equal(result.depense.creationActorId, actorId);
   assert.equal(state.writes(), 0);
+});
+
+test("écriture tardive retrouvée sous verrou : deux reprises sans écriture", () => {
+  const state = runtime();
+  for (let i = 0; i < 2; i++) {
+    const result = state.retry();
+    assert.equal(result.code, "DEPENSE_DEJA_ENREGISTREE");
+    assert.equal(result.expenseRequestId,id);
+  }
+  assert.equal(state.writes(),0);
+});
+
+test("bloque les conflits de montant, auteur, statut, lignes et audit", () => {
+  const cancelled = expense();
+  cancelled[11] = "ANNULEE";
+  for (const [options, change, actor] of [
+    [{},{montant:2}], [{},{description:"Autre"}], [{}, {}, id],
+    [{expenses:[cancelled]}], [{expenses:[expense(),expense()]}],
+    [{audits:[]}], [{audits:[audit(),audit()]}], [{missing:"FIH", expenses:[]}]
+  ]) {
+    const state = runtime(options);
+    assert.throws(() => state.retry(change,actor),/certifiable/);
+    assert.equal(state.writes(),0);
+  }
 });
 
 test("refuse Agent, absence, doublon et audit absent", () => {
