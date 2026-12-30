@@ -15,6 +15,7 @@ import {
 import { logOperationPerformance } from "@/features/agent/operation-performance-client";
 import { expenseSuccessDetail } from "@/features/agent/expense-success-message";
 import { EXPENSE_CATEGORIES } from "@/features/expenses/categories";
+import { reserveExpense } from "./pending-expense";
 
 const CURRENCIES = ["USD", "FCFA", "CDF"] as const;
 const PAYMENT_MODES = [
@@ -121,7 +122,9 @@ export function AgentExpenseForm() {
       }
 
       const fingerprint = fingerprintExpense(values, amount);
-      const attempt = getOrCreateRequestIdAttempt(attemptRef.current, fingerprint);
+      const reservation = await reserveExpense(session.user.id, fingerprint,
+        () => getOrCreateRequestIdAttempt(null, fingerprint).requestId);
+      const attempt = { fingerprint, requestId: reservation.requestId };
       attemptRef.current = attempt;
 
       fetchStartedAt = performance.now();
@@ -151,10 +154,11 @@ export function AgentExpenseForm() {
         | null;
 
       if (
-        payload?.success === true &&
+        response.ok && payload?.success === true &&
         (payload.code === "DEPENSE_ENREGISTREE" ||
           payload.code === "DEPENSE_DEJA_ENREGISTREE")
       ) {
+        await reservation.confirm(payload.expenseRequestId);
         logOperationPerformance({ operation: "depense", requestId: attempt.requestId, agency: "agent", startedAt: performanceStartedAt, response, result: "success" });
         const alreadyRecorded =
           payload.code === "DEPENSE_DEJA_ENREGISTREE";
@@ -207,7 +211,8 @@ export function AgentExpenseForm() {
         text:
           error instanceof Error
             ? error.message
-            : "Enregistrement impossible."
+            : "Enregistrement impossible.",
+        note: "Si le résultat est incertain, ne modifiez pas la saisie. Réessayez à l’identique dans ce navigateur pour vérifier la demande initiale."
       });
     } finally {
       requestLockRef.current = false;

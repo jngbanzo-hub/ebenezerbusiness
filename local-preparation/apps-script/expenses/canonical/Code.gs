@@ -2024,6 +2024,12 @@ function enregistrerDepenseSecurisee_(acteur, donnees) {
     const classeur =
       SpreadsheetApp.getActiveSpreadsheet();
     compterAppelDepenses_(performanceDepenses, 'autres');
+    // An unreadable agency is not evidence that the request is absent.
+    CONFIG_DEPENSES.feuillesAgences.forEach(function(nom) {
+      if (!classeur.getSheetByName(nom)) {
+        throw erreurDepenses_('FEUILLE_ABSENTE', 'Source de la dépense non certifiable.');
+      }
+    });
     const existante = mesurerEtapeDepenses_(
       performanceDepenses,
       'recherche_idempotence',
@@ -2037,13 +2043,21 @@ function enregistrerDepenseSecurisee_(acteur, donnees) {
     );
 
     if (existante) {
+      // Same lock as creation. A match by UUID alone cannot certify a retry.
+      const preuve = lireDepenseCaisseAdmin_({expenseRequestId: expenseRequestId}).depense;
       if (
-        existante.feuille.getName() !==
-        feuilleAgence
+        existante.feuille.getName() !== feuilleAgence ||
+        preuve.agence !== feuilleAgence || preuve.statut !== 'ACTIVE' ||
+        preuve.creationAuditCount !== 1 || !preuve.creationActorId ||
+        preuve.creationActorId !== acteur.id || preuve.creationActorName !== preuve.agent ||
+        preuve.categorie !== categorie || preuve.description !== description ||
+        preuve.montant !== montant || preuve.devise !== devise ||
+        preuve.modePaiement !== modePaiement || preuve.reference !== reference ||
+        preuve.observation !== observation
       ) {
         throw erreurDepenses_(
           'EXPENSE_REQUEST_ID_CONFLIT',
-          'Identifiant déjà utilisé par une autre agence.'
+          'Dépense non certifiable. Vérification Admin nécessaire.'
         );
       }
 
